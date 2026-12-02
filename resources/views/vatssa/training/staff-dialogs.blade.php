@@ -37,6 +37,28 @@
         </x-vatssa.action-modal>
     @endif
 
+    @if($saOpen && $training->mentors->isNotEmpty())
+        <x-vatssa.action-modal id="vtMentorLost" icon="fa-user-slash" tone="#d64545" submitClass="btn-danger" :action="route('vatssa.training.mentor-lost', $training->id)"
+            :description="\App\Services\VatssaPipelines::inTraining($training) ? 'The mentor is taken off this training and emailed. The student is emailed too and goes on the ' . $vt->pipeline . ' priority list ' . ($vt->paused ? 'when the pause ends' : 'today') . ', ahead of everyone on the waiting list.' . ($training->status === TrainingStatus::AWAITING_EXAM ? ' The training goes back to Active training and is no longer marked ready for the exam.' : '') : 'The mentor is taken off this training and emailed.'"
+            :title="\App\Services\VatssaPipelines::inTraining($training) ? 'Mentor lost' : 'Remove mentor'" :submit="\App\Services\VatssaPipelines::inTraining($training) ? 'Mentor lost' : 'Remove mentor'">
+            @foreach($training->mentors as $m)<input type="hidden" name="mentors[]" value="{{ $m->id }}">@endforeach
+            <div class="current mb-3">Mentor: <strong>{{ $training->mentors->pluck('name')->implode(', ') }}</strong></div>
+            <label class="form-label fw-semibold" for="vtLostReason">Why</label>
+            <select class="form-select mb-2" id="vtLostReason" name="reason" required onchange="document.getElementById('vtLostNoteWrap').style.display=this.value==='other'?'':'none'">
+                <option value="left">Mentor left the training team</option>
+                <option value="stepped_down">Mentor stepped down from this student</option>
+                <option value="student_asked">Student asked for a new mentor</option>
+                <option value="other">Other</option>
+            </select>
+            <div id="vtLostNoteWrap" style="display: none"><input type="text" class="form-control" name="note" maxlength="300" placeholder="What happened"></div>
+        </x-vatssa.action-modal>
+    @endif
+@endif
+
+@if($vt->can->update && $training->mentors->isNotEmpty() && \App\Services\VatssaPipelines::inTraining($training))
+    <x-vatssa.action-modal id="vtInterest" icon="fa-envelope-circle-check" title="Check activity" submit="Send" :action="route('vatssa.training.interest', $training->id)"
+        description="For a student who seems to have gone quiet. {{ $training->user->first_name }} gets the normal interest email asking whether they still want this training, with a reminder a week before the deadline. Not answered within 14 days, the training closes and the mentor is released. It cannot be sent again until they answer.">
+    </x-vatssa.action-modal>
 @endif
 
 @if($saWaiting && $vt->can->queue)

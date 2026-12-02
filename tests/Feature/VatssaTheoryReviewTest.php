@@ -302,6 +302,33 @@ class VatssaTheoryReviewTest extends TestCase
     }
 
     #[Test]
+    public function a_pause_is_saved_completely_or_not_at_all(): void
+    {
+        [$training] = $this->active();
+        VatssaTrainingMeta::saving(fn () => throw new \RuntimeException('Data too long'));
+        try {
+            app(VatssaPause::class)->pause($training, now()->addWeek(), 'Exams', null);
+            $this->fail('The save should have failed.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('Data too long', $e->getMessage());
+        } finally {
+            VatssaTrainingMeta::flushEventListeners();
+        }
+
+        $this->assertNull($training->fresh()->paused_at);
+        $this->assertSame(0, $training->activities()->where('type', 'PAUSE')->count());
+    }
+
+    #[Test]
+    public function the_pause_reason_holds_the_longest_request(): void
+    {
+        $migration = file_get_contents(database_path('migrations/2026_11_26_100000_vatssa_create_theory_stage.php'));
+        $this->assertStringContainsString("string('pause_reason', 1000)", $migration, 'SQLite does not enforce it; MySQL does.');
+    }
+
+    // Permissions, privacy and old pages ---------------------------------------------------------
+
+    #[Test]
     public function a_coordinator_cannot_choose_an_impossible_type_or_remove_the_ratings(): void
     {
         $training = $this->waiting();
@@ -329,6 +356,21 @@ class VatssaTheoryReviewTest extends TestCase
         $this->assertSame(TrainingStatus::ACTIVE_TRAINING, $training->fresh()->status);
 
         $this->get(route('training.show', $training->id))->assertOk()->assertSee('name="vt_state" value="' . VatssaTheoryStage::pageState($training->fresh()) . '"', false);
+    }
+
+    #[Test]
+    public function upstreams_form_never_changes_the_pause(): void
+    {
+        [$training, $mentor] = $this->active();
+        $this->actingAs($this->staff('admin'));
+        $form = ['status' => TrainingStatus::ACTIVE_TRAINING->value, 'mentors' => [$mentor->id]];
+
+        $this->patch(route('training.update.details', $training->id), $form + ['paused_at' => 'on'])->assertSessionHasNoErrors();
+        $this->assertNull($training->fresh()->paused_at, 'It cannot start one.');
+
+        app(VatssaPause::class)->pause($training->fresh(), now()->addWeek(), 'Exams', null);
+        $this->patch(route('training.update.details', $training->id), $form)->assertSessionHasNoErrors();
+        $this->assertNotNull($training->fresh()->paused_at, 'It cannot end one.');
     }
 
     #[Test]
@@ -460,5 +502,50 @@ class VatssaTheoryReviewTest extends TestCase
         $this->fakeMoodle(fn () => []);
         app(VatssaTheoryFlow::class)->moodleLogin($training->user_id);
         Notification::assertNotSentTo($training->user, VatssaTemplatedNotification::class);
+    }
+
+    #[Test]
+    public function losing_the_mentor_settles_an_activity_check(): void
+    {
+        foreach (['button', 'watch'] as $how) {
+            [$training, $mentor] = $this->active();
+            $check = TrainingInterest::create(['training_id' => $training->id, 'key' => 'key-' . $how, 'deadline' => now()->addDay(), 'expired' => InterestStatus::NOT_EXPIRED]);
+            if ($how === 'button') {
+                $this->actingAs($this->staff('admin'))->post(route('vatssa.training.mentor-lost', $training->id), ['mentors' => [$mentor->id], 'reason' => 'left'])->assertSessionHasNoErrors();
+                $this->assertSame(InterestStatus::CLOSED, $check->fresh()->expired, 'At once, so a new mentor does not bring it back.');
+            } else {
+                $training->mentors()->detach();
+                $check->forceFill(['deadline' => now()->subDay()])->save();
+                $this->artisan('vatssa:interest-watch')->assertSuccessful();
+            }
+            $this->assertSame(TrainingStatus::ACTIVE_TRAINING, $training->fresh()->status, $how);
+            $this->assertSame(InterestStatus::CLOSED, $check->fresh()->expired, $how);
+        }
+    }
+
+    #[Test]
+    public function the_backfill_stops_until_someone_decides_about_mentors_in_pre_training(): void
+    {
+        config(['vatssa.theory_stage' => false]);
+        $training = $this->training(TrainingStatus::PRE_TRAINING);
+        $training->mentors()->attach($this->staff('mentor')->id, ['expire_at' => now()->addYear()]);
+        $early = $this->training(TrainingStatus::IN_QUEUE);
+        VatssaTrainingMeta::for($early)->forceFill(['discord_override_by' => 1])->save();
+        VatssaTrainingMeta::whereKey($training->id)->delete();
+
+        $this->artisan('vatssa:theory-backfill --dry-run')->assertSuccessful();
+        $this->artisan('vatssa:theory-backfill')->assertFailed();
+        $this->artisan('vatssa:theory-backfill --with-mentors=maybe')->assertFailed();
+        $this->assertNull(VatssaTrainingMeta::find($training->id));
+
+        $this->artisan('vatssa:theory-backfill --with-mentors=past')->assertSuccessful();
+        $this->assertTrue(VatssaTrainingMeta::find($training->id)->theoryDone());
+        $this->assertSame(VatssaTrainingMeta::BACKFILLED, VatssaTrainingMeta::find($early->id)->theory_state_reason, 'An earlier row is still enrolled silently.');
+        $this->assertSame(1, (int) VatssaTrainingMeta::find($early->id)->discord_override_by);
+
+        config(['vatssa.theory_stage' => true]);
+        $this->artisan('vatssa:mentor-watch')->assertSuccessful();
+        $this->assertSame(1, $training->mentors()->count());
+        $this->assertSame(TrainingStatus::ACTIVE_TRAINING, $training->fresh()->status);
     }
 }

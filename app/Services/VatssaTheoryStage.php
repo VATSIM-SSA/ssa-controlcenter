@@ -71,6 +71,9 @@ class VatssaTheoryStage
         $schedule = function (Schedule $schedule) {
             $schedule->command('vatssa:theory-sync')->everyFifteenMinutes()->withoutOverlapping(30);
             $schedule->command('vatssa:theory-sync --retry-only')->everyFiveMinutes()->withoutOverlapping(10);
+            $schedule->command('vatssa:mentor-watch')->everyFiveMinutes()->withoutOverlapping(10);
+            $schedule->command('vatssa:interest-watch')->hourly()->withoutOverlapping(30);
+            $schedule->command('vatssa:pause-resume')->dailyAt('00:05');
             $schedule->command('vatssa:wait-estimates')->dailyAt('03:00');
         };
         $app->afterResolving(Schedule::class, $schedule);
@@ -115,6 +118,24 @@ class VatssaTheoryStage
                 : [VatssaTrainingMeta::peek($training)->theoryDone() ? TrainingStatus::PRE_TRAINING : TrainingStatus::IN_QUEUE],
             default => [],
         };
+    }
+
+    /**
+     * Run one staff or student action on a training at a time, so two people pressing at once
+     * cannot both pass the same check and repeat its changes and emails. Check again inside.
+     *
+     * @template T
+     *
+     * @param  \Closure(): T  $action
+     * @return T
+     */
+    public static function oneAtATime(int $trainingId, \Closure $action): mixed
+    {
+        try {
+            return Cache::lock('vatssa-training-' . $trainingId, 60)->block(10, $action);
+        } catch (LockTimeoutException) {
+            throw ValidationException::withMessages(['training' => 'Someone else is changing this training. Nothing was changed; try again.']);
+        }
     }
 
     /**
@@ -305,6 +326,12 @@ class VatssaTheoryStage
             if ($training->status->isClosed() && $training->mentors()->exists()) {
                 app(VatssaTheory::class)->removeMentors($training, $training->mentors()->get(), Auth::user(),
                     'The training was closed' . ($training->closed_reason ? ': ' . $training->closed_reason : '') . '.');
+            }
+
+            // Closing it ends its pause: otherwise
+            // vatssa:pause-resume would later tell the student a closed training has resumed.
+            if ($training->status->isClosed()) {
+                VatssaTrainingMeta::where('training_id', $training->id)->whereNotNull('paused_until')->update(['paused_until' => null, 'pause_reason' => null]);
             }
 
             if ($old->isClosed() && $training->status->isOpen()) {

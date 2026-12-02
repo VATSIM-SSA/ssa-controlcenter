@@ -30,7 +30,11 @@ Route::prefix('training/{training}/vatssa')->name('vatssa.training.')->group(fun
     Route::post('/moodle-link', [VatssaTheoryController::class, 'linkMoodle'])->name('moodle-link');
     Route::post('/moodle-retry', [VatssaTheoryController::class, 'retry'])->name('moodle-retry');
     Route::post('/queue-date', [VatssaTheoryController::class, 'queueDate'])->name('queue-date');
+    Route::post('/mentor-lost', [VatssaTheoryController::class, 'mentorLost'])->name('mentor-lost');
+    Route::post('/interest', [VatssaTheoryController::class, 'checkInterest'])->name('interest');
     Route::post('/priority', [VatssaTheoryController::class, 'priority'])->name('priority');
+    Route::post('/pause', [VatssaPauseController::class, 'pause'])->name('pause');
+    Route::post('/resume', [VatssaPauseController::class, 'resume'])->name('resume');
 });
 Route::get('/vatssa/training-options/{user}', [VatssaTheoryPagesController::class, 'trainingOptions'])->name('vatssa.training-options');
 Route::prefix('admin/vatssa')->name('vatssa.admin.')->controller(VatssaTheoryAdminController::class)->group(function () {

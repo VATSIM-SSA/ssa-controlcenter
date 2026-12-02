@@ -7,6 +7,9 @@
 @if(! $vt->on)
     @if($tdOpen)
         @include('vatssa.training.theory-mark')
+        @if($vt->can->update)
+            <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="{{ $vt->paused ? '#vtResume' : '#vtPause' }}"><i class="fas {{ $vt->paused ? 'fa-play' : 'fa-pause' }}"></i> {{ $vt->paused ? 'Resume' : 'Pause' }}</button>
+        @endif
     @endif
     @include('vatssa.training.flag-buttons')
 @endif
@@ -79,3 +82,39 @@
     @endif
 @endif
 
+@if(\App\Services\VatssaPipelines::inTraining($training) && $vt->can->update)
+    @if($vt->paused)
+        <x-vatssa.action-modal id="vtResume" icon="fa-play" tone="#1f9d55" title="Resume training" submit="Resume now" submitClass="btn-success" :action="route('vatssa.training.resume', $training->id)"
+            description="The pause ends now and the student gets the training resumed email.">
+            @if($vt->meta->paused_until)<div class="current">Paused until <strong>{{ $vt->meta->paused_until->toEuropeanDate() }}</strong>: {{ $vt->meta->pause_reason }}</div>@endif
+        </x-vatssa.action-modal>
+    @elseif(app(\App\Services\VatssaPause::class)->whyNot($training) === null)
+        @php
+            // An open leave request fills in this dialog, and pausing completes it.
+            $paLeave = \App\Models\VatssaRequest::openLeave($training);
+            $paChoice = $paLeave?->mentorChoice();
+        @endphp
+        <x-vatssa.action-modal id="vtPause" icon="fa-pause" tone="#6c757d" title="Pause training" submit="Pause" submitClass="btn-secondary" :action="route('vatssa.training.pause', $training->id)"
+            description="A leave of absence. It resumes by itself on the end date, and the student is emailed both times.">
+            @if($paLeave)<div class="current mb-3">This completes the leave request from <strong>{{ $paLeave->creator?->name ?? 'Control Center' }}</strong>.</div>@endif
+            <label class="form-label fw-semibold" for="vtPauseUntil">Until</label>
+            <div class="d-flex flex-wrap gap-2 mb-2">
+                @foreach([7 => '1 week', 14 => '2 weeks', 30 => '1 month', 60 => '2 months'] as $days => $label)
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('vtPauseUntil').value='{{ now()->addDays($days)->format('Y-m-d') }}'">{{ $label }}</button>
+                @endforeach
+            </div>
+            <input type="date" class="form-control mb-3" id="vtPauseUntil" name="until" value="{{ $paLeave?->until?->isFuture() ? $paLeave->until->format('Y-m-d') : '' }}" min="{{ now()->addDay()->format('Y-m-d') }}" required>
+            <label class="form-label fw-semibold" for="vtPauseReason">Reason</label>
+            <textarea class="form-control" id="vtPauseReason" name="reason" rows="2" maxlength="500" required>{{ mb_substr((string) $paLeave?->message, 0, 500) }}</textarea>
+            @if($training->mentors->isNotEmpty() && $paChoice !== null)
+                <div class="small mt-3"><i class="fas fa-user"></i> The mentor chose to <strong>{{ $paChoice ? 'be released' : 'stay' }}</strong>.</div>
+            @elseif($training->mentors->isNotEmpty())
+                <label class="form-label fw-semibold mt-3">The mentor, {{ $training->mentors->pluck('name')->implode(', ') }}</label>
+                <div class="form-check"><input class="form-check-input" type="radio" name="mentor" value="keep" id="vtPauseKeep" checked>
+                    <label class="form-check-label" for="vtPauseKeep">Keep the mentor <span class="vt-muted small d-block">They are emailed that the student is paused, and again when it resumes.</span></label></div>
+                <div class="form-check"><input class="form-check-input" type="radio" name="mentor" value="remove" id="vtPauseRemove">
+                    <label class="form-check-label" for="vtPauseRemove">Release the mentor <span class="vt-muted small d-block">They are emailed and freed for another student. The training joins the priority list on the day the pause ends.</span></label></div>
+            @endif
+        </x-vatssa.action-modal>
+    @endif
+@endif

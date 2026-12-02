@@ -15,11 +15,15 @@
     // A multi-rating training completes through upstream's Complete menu instead of the status button.
     $saActions = collect(\App\Services\VatssaTheoryStage::statusActions($training))
         ->reject(fn ($a) => $a['to'] === TrainingStatus::COMPLETED && $showCompletionControl);
-    // No solo without a mentor (priority list).
+    // Neither solo nor Pause without a mentor (priority list); Resume stays for leave already started.
+    $saPause = VatssaPipelines::inTraining($training) && ($vt->paused || app(\App\Services\VatssaPause::class)->whyNot($training) === null);
     $saSolo = $saActive && $saHasMentor && ! \App\Services\VatssaTrainingRules::mentorFinishes($training) && Auth::user()->can('create', [\App\Models\Endorsement::class, 'SOLO']);
+    $saInterest = $saHasMentor && \App\Services\VatssaPipelines::inTraining($training)
+        && ! $vt->paused
+        && ! \App\Models\TrainingInterest::where('training_id', $training->id)->whereNull('confirmed_at')->where('expired', \App\Helpers\InterestStatus::NOT_EXPIRED)->where('deadline', '>', now())->exists();
     $saTheory = $vt->theoryOpen && $vt->can->override && ($vt->inTheory || $vt->meta->isManual()); // only when there is something to press
     // Only blocks with something to press are shown; the header already says where the training stands.
-    $saStatus = $vt->can->update && ($saActions->isNotEmpty() || $training->status->isClosed() || $saSolo
+    $saStatus = $vt->can->update && ($saActions->isNotEmpty() || $training->status->isClosed() || $saSolo || $saInterest || $saPause
         || ($showCompletionControl && \App\Services\VatssaTheoryStage::canComplete($training, whole: false)));
     $saMentor = $saOpen && ! $vt->inTheory && $vt->can->update;
     $saAny = $saStatus || $saMentor || $saWaiting || $saTheory;
@@ -52,6 +56,12 @@
                         </div>
                     @endif
                     @if($saSolo)<a href="{{ route('endorsements.create.id', $training->user_id) }}" class="btn btn-sm btn-outline-primary"><i class="fas fa-clock"></i> Grant solo endorsement</a>@endif
+                    @if($saPause)
+                        <button type="button" class="btn btn-sm {{ $vt->paused ? 'btn-outline-success' : 'btn-outline-primary' }}" data-bs-toggle="modal" data-bs-target="{{ $vt->paused ? '#vtResume' : '#vtPause' }}"><i class="fas {{ $vt->paused ? 'fa-play' : 'fa-pause' }}"></i> {{ $vt->paused ? 'Resume' : 'Pause' }}</button>
+                    @endif
+                    @if($saInterest)
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#vtInterest"><i class="fas fa-envelope-circle-check"></i> Check activity</button>
+                    @endif
                 @endif
             </div>
         </div>
@@ -74,6 +84,9 @@
                         @else
                             <span class="d-inline-block" tabindex="0" title="No {{ $saHasMentor ? 'other ' : '' }}mentor in {{ $training->area?->name }} yet">
                                 <button type="button" class="btn btn-sm btn-outline-primary" disabled><i class="fas {{ $saHasMentor ? 'fa-people-arrows' : 'fa-user-plus' }}"></i> {{ $saHasMentor ? 'Change mentor' : 'Assign mentor' }}</button></span>
+                        @endif
+                        @if($saHasMentor)
+                            <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#vtMentorLost"><i class="fas fa-user-slash"></i> {{ \App\Services\VatssaPipelines::inTraining($training) ? 'Mentor lost' : 'Remove mentor' }}</button>
                         @endif
                     @endif
                 </div>
