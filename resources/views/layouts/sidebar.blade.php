@@ -34,6 +34,8 @@
             @endif
         @endcan
 
+        @include('vatssa.sidebar.my-training') {{-- VATSSA --}}
+
         @can('view', \App\Models\Booking::class)
             <x-sidebar.item :href="route('booking')" icon="fa-calendar" title="Booking" :active="Route::is('booking*')" />
         @endcan
@@ -139,6 +141,9 @@
                 @endcan
                 @can('training.activities.view')
                     <x-sidebar.item :href="route('reports.activities')" title="Training Activities" collapse />
+                @endcan
+                @can('training.statistics.view') {{-- VATSSA --}}
+                    <x-sidebar.item :href="route('vatssa.stats.theory')" title="Theory and waiting" collapse />
                 @endcan
 
                 @can('viewMentors', \App\Models\ManagementReport::class)

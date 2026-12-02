@@ -1188,6 +1188,22 @@ class VatssaTheoryCompletedTest extends TestCase
     }
 
     #[Test]
+    public function my_training_shows_an_activity_check_during_active_training(): void
+    {
+        [$training] = $this->activeWithMentor();
+        $this->actingAs($this->userWithRole('pipeline-coordinator'))->post(route('vatssa.training.interest', $training->id))->assertSessionHasNoErrors();
+
+        $this->actingAs($training->user)->get(route('vatssa.my-training'))->assertOk()->assertSee('Yes, I am still interested');
+    }
+
+    #[Test]
+    public function my_training_is_gone_while_the_stage_is_off(): void
+    {
+        config(['vatssa.theory_stage' => false]);
+        $this->actingAs($this->training->user)->get(route('vatssa.my-training'))->assertNotFound();
+    }
+
+    #[Test]
     public function the_moodle_card_is_for_staff_not_the_member(): void
     {
         $member = $this->training->user;

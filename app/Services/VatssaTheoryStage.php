@@ -484,5 +484,23 @@ class VatssaTheoryStage
                 $view->with('openTrainings', VatssaTheoryListController::orderOpen(collect($open)));
             }
         });
+
+        // The apply page shows the average wait for a mentor, not upstream's queue estimate.
+        View::composer('training.apply', function ($view) {
+            $payload = $view->getData()['payload'] ?? null;
+            if (! self::on() || ! is_array($payload)) {
+                return;
+            }
+            $estimates = app(VatssaWaitEstimates::class);
+            foreach ($payload as $areaId => $area) {
+                $days = collect($area['data'] ?? [])->map(function ($rating) use ($estimates, $areaId) {
+                    $ids = is_array($rating) ? explode('+', (string) ($rating['id'] ?? '')) : [$rating->id];
+
+                    return collect($ids)->map(fn ($id) => $estimates->daysFor((int) $areaId, (int) $id))->filter()->max();
+                })->filter()->max();
+                $payload[$areaId]['waitingTime'] = $estimates->describeDays($days);
+            }
+            $view->with('payload', $payload);
+        });
     }
 }

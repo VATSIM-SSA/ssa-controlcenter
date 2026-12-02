@@ -41,6 +41,8 @@ Route::post('/training/{training}/vatssa/request', [VatssaRequestController::cla
 Route::post('/requests/{vatssaRequest}/done', [VatssaRequestController::class, 'complete'])->name('vatssa.requests.done');
 Route::post('/requests/{vatssaRequest}/decline', [VatssaRequestController::class, 'decline'])->name('vatssa.requests.decline');
 Route::get('/vatssa/training-options/{user}', [VatssaTheoryPagesController::class, 'trainingOptions'])->name('vatssa.training-options');
+Route::get('/my-training', [VatssaTheoryPagesController::class, 'myTraining'])->name('vatssa.my-training');
+Route::get('/reports/theory', [VatssaTheoryPagesController::class, 'stats'])->name('vatssa.stats.theory');
 Route::prefix('admin/vatssa')->name('vatssa.admin.')->controller(VatssaTheoryAdminController::class)->group(function () {
     Route::get('/theory-exams', 'exams')->name('theory-exams');
     Route::post('/theory-exams', 'saveExam')->name('theory-exams.save');
