@@ -3,7 +3,12 @@
 use App\Http\Controllers\VatssaDiscordRuleController;
 use App\Http\Controllers\VatssaDiscordSyncController;
 use App\Http\Controllers\VatssaGroupController;
+use App\Http\Controllers\VatssaPauseController;
+use App\Http\Controllers\VatssaRequestController;
+use App\Http\Controllers\VatssaTheoryAdminController;
 use App\Http\Controllers\VatssaTheoryController;
+use App\Http\Controllers\VatssaTheoryListController;
+use App\Http\Controllers\VatssaTheoryPagesController;
 use App\Http\Controllers\VatssaTrainingFlagController;
 use App\Services\VatssaTrainingFlags;
 use Illuminate\Support\Facades\Route;
@@ -13,7 +18,14 @@ use Illuminate\Support\Facades\Route;
 | the authenticated group in routes/web.php: web, auth, activity, suspended.
 */
 
-Route::post('/training/{training}/action/theory', [VatssaTheoryController::class, 'update'])->name('training.action.theory');
+// Theory stage. Rights in VatssaTheoryStage::gates() and config/roles.php.
+Route::prefix('admin/vatssa')->name('vatssa.admin.')->controller(VatssaTheoryAdminController::class)->group(function () {
+    Route::get('/theory-exams', 'exams')->name('theory-exams');
+    Route::post('/theory-exams', 'saveExam')->name('theory-exams.save');
+    Route::post('/theory-exams/{exam}/delete', 'deleteExam')->name('theory-exams.delete');
+    Route::get('/templates', 'templates')->name('templates');
+    Route::post('/templates', 'saveTemplate')->name('templates.save');
+});
 foreach (array_keys(VatssaTrainingFlags::FLAGS) as $flag) {
     Route::post("/training/{training}/action/{$flag}", [VatssaTrainingFlagController::class, 'update'])
         ->defaults('flag', $flag)

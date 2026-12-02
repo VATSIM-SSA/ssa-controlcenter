@@ -2,7 +2,10 @@
 
 use App\Http\Controllers\VatssaDiscordSyncController;
 use App\Http\Controllers\VatssaGroupController;
+use App\Http\Controllers\VatssaMoodlePushController;
+use App\Http\Controllers\VatssaStaffAlertController;
 use App\Http\Middleware\VatssaDiscordBotToken;
+use App\Http\Middleware\VatssaMoodleToken;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -27,6 +30,11 @@ Route::middleware([VatssaDiscordBotToken::class, 'throttle:3000,1,vatssa-discord
         ->name('api.vatssa.controller-names');
     Route::post('/vatssa/controller-authorisation', [VatssaDiscordSyncController::class, 'controllerAuthorisation'])
         ->name('api.vatssa.controller-authorisation');
+    // Staff alerts: the bot claims, posts in the staff alerts channel, and reports back.
+    Route::post('/vatssa/staff-alerts/claim', [VatssaStaffAlertController::class, 'claim'])
+        ->name('api.vatssa.staff-alerts.claim');
+    Route::post('/vatssa/staff-alerts/{alert}/result', [VatssaStaffAlertController::class, 'result'])
+        ->whereNumber('alert')->name('api.vatssa.staff-alerts.result');
 });
 
 // Groups for any CC API key (read-only is enough), like upstream's /api/users.

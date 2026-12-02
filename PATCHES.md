@@ -125,7 +125,7 @@ is the likely cause. Register the provider there instead.
 **Why they diverge.** Staff mark a training's theory as passed (2026-11-11).
 The logic lives in added files; the views carry only what a view has to:
 
-- `show.blade.php`: `@include('vatssa.training.theory-button')` beside the
+- `show.blade.php`: `@include('vatssa.training.training-dialogs')` beside the
   title buttons, and `@include('vatssa.training.theory-badge')` in place of the
   pre-training tick next to the state.
 - `index.blade.php` (Open requests): the badge include, in place of the tick.
@@ -157,6 +157,77 @@ to staff and not to a plain member.
 
 **What to check when it conflicts.** Re-add the include inside whichever card
 now shows the VATSIM ID and name.
+
+### Theory stage (2026-11-26): the upstream lines it touches
+
+The theory stage lives in added files (see `docs-vatssa/theory-stage.md`); these
+are the only upstream edits, each marked `VATSSA`:
+
+- `TrainingController.php` `store()`: with the stage on, the two "requirementsAcknowledged"
+  checks (fork lines) become a Discord check through `VatssaDiscordGate` (off: unchanged); the staff branch
+  accepts the Discord override from `training.override` and hands it to
+  `VatssaTheoryStage::$pendingDiscordOverride`.
+- `UpdateMemberDetails.php`: with the stage on, it no longer detaches mentors before closing a
+  leaver's training: closing it releases and emails them (30 Nov).
+- `training/apply.blade.php` and `training/create.blade.php`: with the stage on, the tick box becomes
+  `@include('vatssa.training.apply-requirements')` and
+  `@include('vatssa.training.create-discord-override')`; the Vue `requirementsAcknowledged`
+  flag starts true with the stage on, and false with it off.
+- `training/show.blade.php`: `@include('vatssa.training.theory-panel')` at the end of
+  the left column; the activity feed renders `VATSSA_*` lines (icon and comment).
+  The theory button include becomes `vatssa.training.training-dialogs`, which keeps the hand-set
+  mark (`theory-mark`) while the stage is off.
+- `user/show.blade.php`: `@include('vatssa.user.theory-and-emails')`.
+- `layouts/sidebar.blade.php`: My training, Requests → Theory, Reports → Theory and
+  waiting, Administration → Theory exams and Email templates.
+- `training/index.blade.php` (Open requests): with `VATSSA_THEORY_STAGE` on, the whole table is
+  replaced by `@include('vatssa.training.open-requests')` (tabs per pipeline S1, S2, S3, C1,
+  Endorsements; Awaiting exam, In training, Needs a new mentor, the waiting list with places).
+  With the stage off, upstream's table is untouched.
+- `dashboard.blade.php`: `@include('vatssa.training.dashboard-progress')` at the top (the
+  student's progress tracker); with the stage on, the Request Training text no longer asks for a Moodle login.
+- `training/show.blade.php`, stage on only (27 Nov): `@include('vatssa.training.staff-actions')`
+  above the columns (one Staff actions bar); upstream's state / paused / mentors form and the
+  Edit / Complete buttons are wrapped in `@if(! VatssaTheoryStage::on())`; the Training Reports
+  and solo endorsement cards are hidden while the training is on theory; the Request dropdown
+  becomes `@include('vatssa.training.request-menu')` and Related Tasks becomes
+  `@include('vatssa.training.requests-card')` (requests and tasks).
+- `user/show.blade.php`: `@include('vatssa.user.moodle-card')` under the theory card.
+- No upstream edit, but check after a merge: `Gate::before` in `VatssaTheoryStage` answers upstream's
+  `view` check for `VATSSA_THEORY` timeline lines (`TrainingActivityPolicy::view` would show them to the
+  student). It relies on `training/show.blade.php` calling
+  `@can('view', [TrainingActivity::class, $training, $type])` for each line, with the stage on or off (30 Nov).
+- `config/roles.php`: `training.requests.handle` (PC and ATM through `training.**`, admin `**`).
+- `app/Helpers/TrainingStatus.php`: `label()` shows In queue as "Theory stage" while the stage is on
+  (guarded for code that runs without the app booted).
+- `training/create.blade.php`, `training/edit.blade.php`: `@include('vatssa.training.type-options')`
+  greys out the training types the member cannot have (`VatssaTrainingRules`); on create the script
+  part is included in `@section('js')` because Vue drops script tags inside its root.
+- `training/exam/create.blade.php`: with the stage on, the "Request rating upgrade from" picker is
+  replaced by a note; a pass raises a Rating upgrade request on Open requests.
+- `layouts/sidebar.blade.php`: Tasks shows only while the stage is off or the user still has a
+  pending task. (The Requests history page was removed on 29 Nov.)
+- `training/show.blade.php`: the details card is hidden when the staff header shows; the mentor's
+  Request button sits in the header, in a `me-3` wrapper because that header has no right padding.
+  When the staff bar shows, the empty first column is `d-none` and the middle one is `col-xl-7`
+  instead of `col-xl-4` (29 Nov).
+- `dashboard.blade.php`: the inactive warning and the "rating inactive" line point to
+  `linkContact` as a how-to page; with the stage on, "How long is the queue?" shows the average
+  wait for a mentor instead of upstream's estimate.
+- `InactivityNotification.php`, `InactiveOnlineNotification.php`: the refresh sentence
+  links `linkContact` as "See how to get one".
+- `config/roles.php`: four `training.*` permissions (denied to pipeline-coordinator,
+  whose `training.**` would otherwise grant them) and two `vatssa.*` admin permissions.
+- `VatssaDiscordSyncController.php` (ours): members marked left queue `VatssaTheoryJob`.
+
+**Detector:** `tests/Feature/VatssaTheoryCompletedTest.php` (107 tests) and
+`VatssaTheoryReviewTest.php` (39 tests). None checks the column widths, so look at the
+training page after a merge. `TrainingsTest` covers the tick box with the stage off.
+
+**What to check when it conflicts.** Upstream reworking `store()` or the apply form:
+keep the Discord check before the training is created. Upstream changing its queue
+estimate: leave ours. Upstream adding a Moodle integration (PR #1606): compare before
+merging, ours does more.
 
 ---
 
@@ -268,7 +339,7 @@ Fork behaviour without editing upstream files:
 - turns off upstream's student "Mark pre-training as completed" with a
   `Gate::before` on `togglePreTrainingCompleted`, admins included
 - defines `toggleTheoryCompleted`: `training.update` in the training's area, open
-  trainings only
+  trainings only, and only while the theory stage is off
 - loads `routes/vatssa.php` with the authenticated web middleware
   (`web`, `auth`, `activity`, `suspended`)
 - hides the **Theoretical Exam Access** request type from the training page's

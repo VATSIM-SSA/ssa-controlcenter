@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\VatssaGroup;
 use App\Models\VatssaGroupMember;
 use App\Services\VatssaDiscordState;
+use App\Services\VatssaTheoryStage;
 use App\Services\VatssaTrainingFlags;
 use App\Services\VatssaVatsimFacts;
 use App\Tasks\Types\TheoreticalExam;
@@ -55,6 +56,11 @@ class VatssaServiceProvider extends ServiceProvider
         Gate::define('toggleTheoryCompleted', function (User $user, Training $training) {
             return $training->status->isOpen() && $user->hasPermission('training.update', $training->area);
         });
+
+        // The theory stage: Moodle results, the Theory list, gates, overrides,
+        // automatic enrolment, the email log. While it is on there is no hand-set
+        // mark: exam results set Passed, and only training.override sets Overridden.
+        VatssaTheoryStage::register($this->app);
 
         $this->registerTrainingFlags();
 

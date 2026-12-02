@@ -30,6 +30,7 @@
                     <span class="badge text-bg-danger">{{ $pendingTaskCount }}</span>
                 @endif
             </x-sidebar.item>
+            @endif
         @endcan
 
         @can('view', \App\Models\Booking::class)
@@ -151,7 +152,7 @@
             </x-sidebar.section>
         @endif
 
-        @if(auth()->user()->canAny(['system.health.view', 'notifications.templates.manage', 'vatssa.discord.rules.view']) || auth()->user()->can('viewAny', App\Models\Position::class))
+        @if(auth()->user()->canAny(['system.health.view', 'notifications.templates.manage', 'vatssa.discord.rules.view', 'vatssa.theory.exams.manage', 'vatssa.templates.manage']) || auth()->user()->can('viewAny', App\Models\Position::class))
 
             {{-- Nav Item - Utilities Collapse Menu --}}
             <x-sidebar.section icon="fa-cogs" title="Administration" :active="Route::is('admin.*') || Route::is('positions.*') || Route::is('vote.overview') || Route::is('vatssa.discord.rules.*')" id="collapseUtilities">
@@ -169,6 +170,12 @@
                 @endcan
                 @can('vatssa.discord.rules.view')
                     <x-sidebar.item :href="route('vatssa.discord.rules.index')" title="Discord rules" collapse />
+                @endcan
+                @can('vatssa.theory.exams.manage') {{-- VATSSA --}}
+                    <x-sidebar.item :href="route('vatssa.admin.theory-exams')" title="Theory exams" collapse />
+                @endcan
+                @can('vatssa.templates.manage') {{-- VATSSA --}}
+                    <x-sidebar.item :href="route('vatssa.admin.templates')" title="Email templates" collapse />
                 @endcan
             </x-sidebar.section>
 

@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Notifications;
+
+use App\Mail\MentorNoticeMail;
+use App\Mail\TrainingMail;
+use App\Models\Training;
+use App\Models\User;
+use App\Services\VatssaMessageTemplates;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Mail\Mailable;
+use Illuminate\Notifications\Notification;
+
+/**
+ * VATSSA: one templated training email. Sent through upstream's TrainingMail, so it
+ * looks like every other training email; the text comes from the Email templates page.
+ */
+class VatssaTemplatedNotification extends Notification implements ShouldQueue
+{
+    use Queueable;
+
+    /**
+     * @param  array<string, string>  $vars
+     */
+    public function __construct(public Training $training, public string $key, public array $vars, public bool $bccNewRequestStaff = false) {}
+
+    public function via($notifiable): array
+    {
+        return ['mail', 'database'];
+    }
+
+    public function toMail($notifiable): Mailable
+    {
+        $rendered = app(VatssaMessageTemplates::class)->render($this->key, $this->vars);
+
+        // To a mentor: upstream's mentor notice ("Hello,"), with a link to the training.
+        if (! $notifiable->is($this->training->user)) {
+            return (new MentorNoticeMail($rendered['subject'], $rendered['lines'], route('training.show', $this->training->id), 'Open the training'))
+                ->to($notifiable->personalNotificationEmail ?? $notifiable->email, $notifiable->name);
+        }
+
+        $mail = (new TrainingMail($rendered['subject'], $this->training, $rendered['lines'], $this->training->area?->contact))
+            ->to($this->training->user->personalNotificationEmail, $this->training->user->name);
+
+        if ($this->bccNewRequestStaff) {
+            $bcc = User::allWithPermission('training.notifications.receive', $this->training->area)->where('setting_notify_newreq', true);
+            $mail->bcc($bcc->pluck('workNotificationEmail'));
+        }
+
+        return $mail;
+    }
+
+    public function toArray($notifiable): array
+    {
+        return ['training_id' => $this->training->id, 'template' => $this->key];
+    }
+}
