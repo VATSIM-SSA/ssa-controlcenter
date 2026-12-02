@@ -581,6 +581,375 @@ class VatssaTheoryCompletedTest extends TestCase
     }
 
     #[Test]
+    public function a_mentor_request_reaches_every_coordinator_and_ready_for_exam_moves_the_training(): void
+    {
+        $mentor = $this->userWithRole('mentor');
+        $training = $this->trainingFor(User::factory()->create(), TrainingStatus::PRE_TRAINING);
+        $this->passTheory($training);
+        DB::table('trainings')->where('id', $training->id)->update(['status' => TrainingStatus::ACTIVE_TRAINING->value]);
+        $training->mentors()->attach($mentor->id, ['expire_at' => now()->addYear()]);
+
+        $this->actingAs($mentor)->post(route('vatssa.training.request', $training->id), ['type' => 'exam_ready', 'message' => 'ready'])->assertRedirect();
+        $req = VatssaRequest::firstOrFail();
+
+        $pc = $this->userWithRole('pipeline-coordinator');
+        $this->actingAs($pc)->get(route('requests'))->assertOk()->assertSee('Ready for exam');
+
+        $this->actingAs($pc)->post(route('vatssa.requests.done', $req->id))->assertRedirect();
+        $this->assertSame(TrainingStatus::AWAITING_EXAM, $training->fresh()->status);
+        $this->assertSame('done', $req->fresh()->status);
+
+        // Handled once only.
+        $this->actingAs($this->userWithRole('atc-training-manager'))->post(route('vatssa.requests.decline', $req->id), ['note' => 'late'])->assertSessionHasErrors('request');
+    }
+
+    #[Test]
+    public function the_student_may_only_ask_for_leave_and_it_lands_on_the_board(): void
+    {
+        $waiting = $this->trainingFor(User::factory()->create(), TrainingStatus::PRE_TRAINING);
+        $this->passTheory($waiting);
+        $this->actingAs($waiting->user)->post(route('vatssa.training.request', $waiting->id), ['type' => 'loa', 'until' => now()->addWeek()->format('Y-m-d'), 'message' => 'exams'])
+            ->assertForbidden(); // no leave on the waiting list: close instead
+
+        [$training, $mentor] = $this->activeWithMentor();
+
+        $this->actingAs($training->user)->post(route('vatssa.training.request', $training->id), ['type' => 'solo', 'message' => 'please'])->assertForbidden();
+        $this->actingAs($training->user)->post(route('vatssa.training.request', $training->id), ['type' => 'loa', 'until' => now()->addWeek()->format('Y-m-d'), 'message' => 'exams'])->assertRedirect();
+
+        $req = VatssaRequest::firstOrFail();
+        $this->assertSame('loa', $req->type);
+        $this->actingAs($this->userWithRole('pipeline-coordinator'))->post(route('vatssa.requests.done', $req->id), ['release_mentor' => 'keep'])->assertRedirect();
+        $this->assertNotNull($training->fresh()->paused_at);
+        $this->assertSame(1, $training->mentors()->count(), 'Staff chose to keep the mentor.');
+    }
+
+    #[Test]
+    public function a_mentor_asking_for_leave_decides_whether_they_are_released(): void
+    {
+        [$training, $mentor] = $this->activeWithMentor();
+        $this->actingAs($mentor)->post(route('vatssa.training.request', $training->id), ['type' => 'loa', 'until' => now()->addWeeks(6)->format('Y-m-d'), 'message' => 'long trip', 'release_mentor' => 'release'])->assertRedirect();
+
+        $req = VatssaRequest::where('type', 'loa')->firstOrFail();
+        $this->assertTrue($req->release_mentor);
+        $this->actingAs($this->userWithRole('pipeline-coordinator'))->post(route('vatssa.requests.done', $req->id))->assertRedirect();
+
+        $this->assertSame(0, $training->mentors()->count());
+        $this->assertFalse(VatssaPipelines::isPriority($training->fresh()), 'Only once the leave ends.');
+    }
+
+    #[Test]
+    public function staff_can_log_leave_and_pausing_completes_it(): void
+    {
+        [$training] = $this->activeWithMentor();
+        $pc = $this->userWithRole('pipeline-coordinator');
+        $until = now()->addWeeks(3)->format('Y-m-d');
+        $this->actingAs($pc)->post(route('vatssa.training.request', $training->id), ['type' => 'loa', 'until' => $until, 'message' => 'Exams at school'])
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $req = VatssaRequest::open()->where('training_id', $training->id)->where('type', 'loa')->firstOrFail();
+
+        // The request says Pause training; the Pause dialog starts from what was asked.
+        $this->get(route('training.show', $training->id))->assertOk()
+            ->assertSee('Pause training</button>', false)
+            ->assertSee('id="vtPauseUntil" name="until" value="' . $until . '"', false)
+            ->assertSee('Exams at school</textarea>', false);
+
+        $this->post(route('vatssa.training.pause', $training->id), ['until' => $until, 'reason' => 'Exams at school', 'mentor' => 'keep'])->assertSessionHasNoErrors();
+        $this->assertNotNull($training->fresh()->paused_at);
+        $this->assertSame('done', $req->fresh()->status);
+        $this->assertSame((int) $pc->id, (int) $req->fresh()->closed_by);
+        $this->assertSame(1, $training->mentors()->count());
+    }
+
+    #[Test]
+    public function the_request_menu_by_role_and_stage(): void
+    {
+        $types = fn (Training $t, User $u) => collect(VatssaRequest::raisableTypes($t->fresh(), $u))->sort()->values()->all();
+        $staff = $this->userWithRole('pipeline-coordinator');
+
+        // Theory stage, waiting list and priority list (Active without a mentor): Task and Close training, staff only.
+        foreach ([TrainingStatus::IN_QUEUE, TrainingStatus::PRE_TRAINING, TrainingStatus::ACTIVE_TRAINING] as $status) {
+            $training = $this->trainingFor(User::factory()->create(), $status);
+            $this->assertSame(['close', 'other'], $types($training, $staff), $status->label());
+            // Only once training has started: before that, the student closes it themselves.
+            $this->assertSame($status === TrainingStatus::ACTIVE_TRAINING ? ['close'] : [], $types($training, $training->user), $status->label() . ', student');
+        }
+
+        [$training, $mentor] = $this->activeWithMentor();
+        $this->assertSame(['exam_ready', 'loa', 'other', 'solo'], $types($training, $staff));
+        $this->assertSame(['exam_ready', 'loa', 'other', 'solo'], $types($training, $mentor));
+        $this->assertSame(['close', 'loa'], $types($training, $training->user));
+        $this->assertSame([], $types($training, User::factory()->create()), 'Anyone else.');
+
+        DB::table('trainings')->where('id', $training->id)->update(['status' => TrainingStatus::AWAITING_EXAM->value]);
+        $this->assertSame(['loa', 'other'], $types($training, $staff));
+        $this->assertSame(['loa', 'other'], $types($training, $mentor));
+        $this->assertSame(['close', 'loa'], $types($training, $training->user));
+
+        DB::table('trainings')->where('id', $training->id)->update(['status' => TrainingStatus::COMPLETED->value]);
+        $this->assertSame([], $types($training, $staff));
+        $this->assertSame([], $types($training, $training->user));
+    }
+
+    #[Test]
+    public function a_student_asks_to_close_from_the_priority_list_active_training_and_awaiting_exam(): void
+    {
+        $cases = [
+            'priority list' => fn () => $this->trainingFor(User::factory()->create(), TrainingStatus::ACTIVE_TRAINING),
+            'active' => fn () => $this->activeWithMentor()[0],
+            'awaiting exam' => function () {
+                [$training] = $this->activeWithMentor();
+                DB::table('trainings')->where('id', $training->id)->update(['status' => TrainingStatus::AWAITING_EXAM->value]);
+
+                return $training->fresh();
+            },
+        ];
+        foreach ($cases as $stage => $make) {
+            $training = $make();
+            $student = $training->user->fresh();
+            $this->assertFalse($student->can('close', $training), $stage . ': they ask, they do not close it themselves.');
+            $this->actingAs($student)->post(route('vatssa.training.request', $training->id), ['type' => 'close', 'message' => 'No time any more'])->assertSessionHasNoErrors();
+            $this->assertTrue($training->fresh()->status->isOpen(), $stage . ': open until staff accept.');
+            $this->get(route('training.show', $training->id))->assertOk()->assertSee('No time any more')->assertSee('Already waiting for staff');
+            $this->post(route('vatssa.training.request', $training->id), ['type' => 'close', 'message' => 'Asking again'])->assertSessionHasErrors('type');
+
+            $req = VatssaRequest::open()->where('training_id', $training->id)->where('type', 'close')->sole();
+            $this->post(route('vatssa.requests.done', $req->id), ['closed_reason' => 'Mine'])->assertForbidden();
+            $this->assertTrue($training->fresh()->status->isOpen(), $stage . ': the student cannot approve it.');
+
+            session()->flush();
+            $this->actingAs($this->userWithRole('pipeline-coordinator'))
+                ->post(route('vatssa.requests.done', $req->id), ['closed_reason' => 'You asked to stop'])->assertSessionHasNoErrors();
+            $this->assertSame(TrainingStatus::CLOSED_BY_STAFF, $training->fresh()->status, $stage);
+            $this->assertSame('done', $req->fresh()->status, $stage);
+        }
+    }
+
+    #[Test]
+    public function without_a_mentor_there_is_no_pause_or_solo_button_but_leave_can_still_be_resumed(): void
+    {
+        $staff = $this->userWithRole('admin');
+        $until = now()->addWeeks(2)->format('Y-m-d');
+        $page = fn (Training $t) => $this->actingAs($staff)->get(route('training.show', $t->id))->assertOk();
+
+        [$active] = $this->activeWithMentor();
+        $page($active)->assertSee('data-bs-target="#vtPause"', false)->assertSee('Grant solo endorsement</a>', false);
+
+        $priority = $this->trainingFor(User::factory()->create(), TrainingStatus::ACTIVE_TRAINING);
+        VatssaTrainingMeta::for($priority)->forceFill(['mentor_lost_at' => now(), 'priority_reason' => 'Lost their mentor'])->save();
+        $page($priority)->assertDontSee('#vtPause"', false)->assertDontSee('id="vtPause"', false)->assertDontSee('Grant solo endorsement</a>', false);
+
+        // The server refuses it too: from an old page, and through a leave request from when there was a mentor.
+        $this->post(route('vatssa.training.pause', $priority->id), ['until' => $until, 'reason' => 'Old page'])->assertSessionHasErrors();
+        $leave = VatssaRequest::raise($priority, 'loa', 'Exams', $priority->user, ['until' => $until]);
+        $this->post(route('vatssa.requests.done', $leave->id))->assertSessionHasErrors();
+        $this->assertNull($priority->fresh()->paused_at);
+        $this->assertSame('open', $leave->fresh()->status);
+        $this->assertNotNull(VatssaTrainingMeta::find($priority->id)->mentor_lost_at, 'It keeps its place on the priority list.');
+
+        // On leave without a mentor: Resume only.
+        app(VatssaPause::class)->pause($active, now()->addWeek(), 'Exams', $staff, releaseMentor: true);
+        $page($active)->assertSee('data-bs-target="#vtResume"', false)->assertDontSee('#vtPause"', false)->assertDontSee('Grant solo endorsement</a>', false);
+        session()->flush();
+        $this->actingAs($staff)->post(route('vatssa.training.resume', $active->id))->assertSessionHasNoErrors();
+        $this->assertNull($active->fresh()->paused_at);
+
+        // With the stage off, pausing works as it did.
+        config(['vatssa.theory_stage' => false]);
+        $this->assertNull(app(VatssaPause::class)->whyNot($priority->fresh()));
+    }
+
+    #[Test]
+    public function the_student_cannot_tell_that_staff_asked_to_close_their_training(): void
+    {
+        $training = $this->trainingFor(User::factory()->create(), TrainingStatus::ACTIVE_TRAINING);
+        $staffReq = VatssaRequest::raise($training, 'close', 'PRIVATE-CLOSE', $this->userWithRole('admin'));
+
+        $this->actingAs($training->user->fresh());
+        $this->get(route('training.show', $training->id))->assertOk()->assertSee('id="vtRqClose"', false)
+            ->assertDontSee('Already waiting for staff')->assertDontSee('PRIVATE-CLOSE');
+        $this->post(route('vatssa.training.request', $training->id), ['type' => 'close', 'message' => 'I want to stop'])->assertSessionHasNoErrors();
+        $own = VatssaRequest::open()->where('created_by', $training->user_id)->sole();
+
+        // Staff are held back whoever asked; closing the training completes both.
+        $staff = $this->userWithRole('pipeline-coordinator');
+        $this->assertContains('close', VatssaRequest::openTypes($training, $staff));
+        $this->actingAs($staff)->post(route('vatssa.requests.done', $own->id), ['closed_reason' => 'You asked to stop'])->assertSessionHasNoErrors();
+        $this->assertSame(['done', 'done'], [$own->fresh()->status, $staffReq->fresh()->status]);
+    }
+
+    #[Test]
+    public function only_the_student_in_active_training_with_a_mentor_is_told_the_mentor_asks(): void
+    {
+        $notice = VatssaRequest::MENTOR_ASKS;
+        [$training, $mentor] = $this->activeWithMentor();
+        $this->actingAs($training->user->fresh())->get(route('training.show', $training->id))->assertOk()->assertSee($notice);
+        $this->get(route('vatssa.my-training'))->assertOk()->assertSee($notice);
+        $this->actingAs($mentor)->get(route('training.show', $training->id))->assertOk()->assertDontSee($notice);
+
+        DB::table('trainings')->where('id', $training->id)->update(['status' => TrainingStatus::AWAITING_EXAM->value]);
+        $this->actingAs($training->user->fresh())->get(route('training.show', $training->id))->assertOk()->assertDontSee($notice);
+
+        $priority = $this->trainingFor(User::factory()->create(), TrainingStatus::ACTIVE_TRAINING);
+        $this->actingAs($priority->user)->get(route('training.show', $priority->id))->assertOk()->assertDontSee($notice);
+    }
+
+    #[Test]
+    public function a_close_request_on_a_theory_stage_training_needs_someone_who_may_close_it(): void
+    {
+        $training = $this->trainingFor(User::factory()->create(), TrainingStatus::IN_QUEUE);
+        $pc = $this->userWithRole('pipeline-coordinator');
+        $this->actingAs($pc)->post(route('vatssa.training.request', $training->id), ['type' => 'close', 'message' => 'Never replies to anyone'])->assertSessionHasNoErrors();
+        $req = VatssaRequest::open()->where('type', 'close')->firstOrFail();
+
+        $this->post(route('vatssa.requests.done', $req->id), ['closed_reason' => 'No reply'])->assertRedirect()->assertSessionHasErrors();
+        $this->assertSame(TrainingStatus::IN_QUEUE, $training->fresh()->status, 'A coordinator cannot close it through the request either.');
+        $this->assertSame('open', $req->fresh()->status);
+
+        $this->actingAs($this->userWithRole('atc-training-manager'));
+        $this->post(route('vatssa.requests.done', $req->id))->assertSessionHasErrors('closed_reason');
+        $this->assertSame(TrainingStatus::IN_QUEUE, $training->fresh()->status);
+
+        $this->post(route('vatssa.requests.done', $req->id), ['closed_reason' => 'No reply for 30 days'])->assertSessionHasNoErrors();
+        $this->assertSame(TrainingStatus::CLOSED_BY_STAFF, $training->fresh()->status);
+        $this->assertNotNull($training->fresh()->closed_at);
+        $this->assertSame('No reply for 30 days', $training->fresh()->closed_reason, 'The student sees this, never the request message.');
+        $this->assertSame('done', $req->fresh()->status);
+        Notification::assertSentToTimes($training->user, TrainingClosedNotification::class, 1);
+    }
+
+    #[Test]
+    public function a_coordinator_approves_a_close_request_on_the_waiting_list(): void
+    {
+        $training = $this->trainingFor(User::factory()->create(), TrainingStatus::PRE_TRAINING);
+        $this->passTheory($training);
+        $req = VatssaRequest::raise($training, 'close', 'Asked to stop', $this->userWithRole('admin'));
+        $this->actingAs($this->userWithRole('pipeline-coordinator'))
+            ->post(route('vatssa.requests.done', $req->id), ['closed_reason' => 'Student asked to stop'])->assertSessionHasNoErrors();
+        $this->assertSame(TrainingStatus::CLOSED_BY_STAFF, $training->fresh()->status);
+    }
+
+    #[Test]
+    public function the_close_button_also_completes_a_close_request(): void
+    {
+        $training = $this->trainingFor(User::factory()->create(), TrainingStatus::PRE_TRAINING);
+        $this->passTheory($training);
+        $req = VatssaRequest::raise($training, 'close', 'Asked to stop', $this->userWithRole('admin'));
+        $this->actingAs($this->userWithRole('atc-training-manager'))
+            ->patch(route('training.update.details', $training->id), ['status' => TrainingStatus::CLOSED_BY_STAFF->value, 'closed_reason' => 'Asked to stop'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('done', $req->fresh()->status);
+    }
+
+    #[Test]
+    public function closing_a_paused_training_ends_its_pause(): void
+    {
+        config(['vatssa.theory_automation' => true]);
+        [$training] = $this->activeWithMentor();
+        app(VatssaPause::class)->pause($training, now()->addWeek(), 'Exams', null, releaseMentor: true);
+        $req = VatssaRequest::raise($training->fresh(), 'close', 'Not coming back', $this->userWithRole('admin'));
+        $this->actingAs($this->userWithRole('atc-training-manager'))
+            ->post(route('vatssa.requests.done', $req->id), ['closed_reason' => 'Not coming back'])->assertSessionHasNoErrors();
+
+        $this->assertNull($training->fresh()->paused_at);
+        $this->assertNull(VatssaTrainingMeta::find($training->id)->paused_until);
+        $this->travel(2)->weeks();
+        $this->artisan('vatssa:pause-resume')->assertSuccessful();
+        Notification::assertNotSentTo($training->user, VatssaTemplatedNotification::class, fn ($n) => $n->key === 'resumed');
+    }
+
+    #[Test]
+    public function the_student_sees_only_their_own_requests_and_no_staff_notes(): void
+    {
+        [$training, $mentor] = $this->activeWithMentor();
+        $staff = $this->userWithRole('pipeline-coordinator');
+        VatssaRequest::raise($training, 'other', 'PRIVATE-TASK', $staff);
+        VatssaRequest::raise($training, 'solo', 'PRIVATE-MENTOR', $mentor);
+        VatssaRequest::raise($training, 'loa', 'MY-OWN-LEAVE', $training->user, ['until' => now()->addWeek()]);
+        app(VatssaTheory::class)->log($training, 'PRIVATE-NOTE', $staff);
+        VatssaTrainingMeta::for($training)->forceFill(['theory_state' => VatssaTrainingMeta::OVERRIDDEN, 'theory_state_reason' => 'PRIVATE-OVERRIDE',
+            'theory_state_by' => $staff->id, 'discord_override_by' => $staff->id, 'discord_override_reason' => 'PRIVATE-DISCORD'])->save();
+        VatssaTheoryResult::create(['user_id' => $training->user_id, 'rating_id' => $this->rating->id, 'passed' => true, 'source' => 'override',
+            'override_by' => $staff->id, 'override_reason' => 'PRIVATE-PASS', 'finished_at' => now()]);
+
+        $this->actingAs($training->user->fresh());
+        $this->get(route('training.show', $training->id))->assertOk()->assertSee('MY-OWN-LEAVE')->assertDontSee('PRIVATE-', false);
+        $this->get(route('user.show', $training->user_id))->assertOk()->assertDontSee('PRIVATE-', false);
+        $this->get(route('vatssa.my-training'))->assertOk()->assertDontSee('PRIVATE-', false);
+
+        // The notes stay private if the stage is switched off later.
+        config(['vatssa.theory_stage' => false]);
+        $this->get(route('training.show', $training->id))->assertOk()->assertDontSee('PRIVATE-NOTE')->assertDontSee('PRIVATE-TASK');
+        config(['vatssa.theory_stage' => true]);
+
+        $this->actingAs($mentor)->get(route('training.show', $training->id))->assertOk()->assertSee('PRIVATE-TASK')->assertSee('PRIVATE-NOTE');
+        $this->actingAs($staff)->get(route('training.show', $training->id))->assertOk()->assertSee('PRIVATE-TASK')->assertSee('PRIVATE-NOTE');
+    }
+
+    #[Test]
+    public function staff_cannot_log_leave_before_training_starts(): void
+    {
+        $this->actingAs($this->userWithRole('admin'));
+        foreach ([TrainingStatus::IN_QUEUE, TrainingStatus::PRE_TRAINING] as $status) {
+            $training = $this->trainingFor(User::factory()->create(), $status);
+            $this->post(route('vatssa.training.request', $training->id), ['type' => 'loa', 'until' => now()->addWeek()->format('Y-m-d'), 'message' => 'Exams'])
+                ->assertForbidden();
+        }
+    }
+
+    #[Test]
+    public function the_pause_button_follows_the_mentors_choice(): void
+    {
+        [$training, $mentor] = $this->activeWithMentor();
+        $until = now()->addWeeks(6)->format('Y-m-d');
+        $this->actingAs($mentor)->post(route('vatssa.training.request', $training->id), ['type' => 'loa', 'until' => $until, 'message' => 'long trip', 'release_mentor' => 'release']);
+
+        $this->actingAs($this->userWithRole('pipeline-coordinator'))
+            ->post(route('vatssa.training.pause', $training->id), ['until' => $until, 'reason' => 'long trip', 'mentor' => 'keep'])->assertSessionHasNoErrors();
+
+        $this->assertSame(0, $training->mentors()->count(), 'The mentor asked to be released.');
+        $this->assertSame(0, VatssaRequest::open()->where('training_id', $training->id)->count());
+    }
+
+    #[Test]
+    public function a_former_mentors_choice_does_not_release_the_new_mentor(): void
+    {
+        foreach (['done', 'pause'] as $how) {
+            [$training, $old] = $this->activeWithMentor();
+            $until = now()->addWeeks(6)->format('Y-m-d');
+            $this->actingAs($old)->post(route('vatssa.training.request', $training->id), ['type' => 'loa', 'until' => $until, 'message' => 'long trip', 'release_mentor' => 'release']);
+            $req = VatssaRequest::open()->where('training_id', $training->id)->firstOrFail();
+            $new = $this->userWithRole('mentor');
+            $training->mentors()->sync([$new->id => ['expire_at' => now()->addYear()]]);
+
+            $this->actingAs($this->userWithRole('pipeline-coordinator'));
+            $how === 'done'
+                ? $this->post(route('vatssa.requests.done', $req->id), ['release_mentor' => 'keep'])->assertSessionHasNoErrors()
+                : $this->post(route('vatssa.training.pause', $training->id), ['until' => $until, 'reason' => 'long trip', 'mentor' => 'keep'])->assertSessionHasNoErrors();
+
+            $this->assertNotNull($training->fresh()->paused_at, $how);
+            $this->assertTrue($training->mentors()->whereKey($new->id)->exists(), $how . ': the new mentor stays.');
+        }
+    }
+
+    #[Test]
+    public function a_passed_exam_raises_a_rating_upgrade_request_and_done_records_upstreams_task(): void
+    {
+        $training = $this->trainingFor(User::factory()->create(), TrainingStatus::PRE_TRAINING);
+        $this->passTheory($training);
+        DB::table('trainings')->where('id', $training->id)->update(['status' => TrainingStatus::AWAITING_EXAM->value]);
+        $examiner = $this->userWithRole('atc-training-manager');
+        $this->actingAs($examiner);
+
+        $exam = TrainingExamination::create(['training_id' => $training->id, 'examiner_id' => $examiner->id, 'examination_date' => now()->format('Y-m-d'), 'position_id' => Position::factory()->create()->id]);
+        $exam->update(['result' => 'PASSED']);
+
+        $req = VatssaRequest::where('type', 'rating_upgrade')->firstOrFail();
+        $this->actingAs($this->userWithRole('pipeline-coordinator'))->post(route('vatssa.requests.done', $req->id))->assertRedirect();
+        $this->assertSame('done', $req->fresh()->status);
+        $this->assertSame(1, Task::where('type', RatingUpgrade::class)->where('status', TaskStatus::COMPLETED->value)->count());
+    }
+
+    #[Test]
     public function change_mentor_replaces_the_mentor_and_keeps_active_training(): void
     {
         $old = $this->userWithRole('mentor');
@@ -619,12 +988,45 @@ class VatssaTheoryCompletedTest extends TestCase
     }
 
     #[Test]
+    public function completing_needs_awaiting_exam_and_a_passed_exam_report(): void
+    {
+        $atm = $this->userWithRole('atc-training-manager');
+        $training = $this->trainingFor(User::factory()->create(), TrainingStatus::PRE_TRAINING);
+        $this->passTheory($training);
+        DB::table('trainings')->where('id', $training->id)->update(['status' => TrainingStatus::AWAITING_EXAM->value]);
+
+        $this->actingAs($atm)->patch(route('training.update.details', $training->id), ['status' => TrainingStatus::COMPLETED->value])->assertSessionHasErrors('status');
+        $this->assertSame(TrainingStatus::AWAITING_EXAM, $training->fresh()->status);
+
+        TrainingExamination::create(['training_id' => $training->id, 'examiner_id' => $atm->id, 'examination_date' => now()->format('Y-m-d'), 'position_id' => Position::factory()->create()->id, 'result' => 'PASSED']);
+        DB::table('trainings')->where('id', $training->id)->update(['type' => VatssaTrainingRules::FAMILIARISATION]);
+        $this->actingAs($atm)->patch(route('training.update.details', $training->id), ['status' => TrainingStatus::COMPLETED->value])->assertSessionHasNoErrors();
+        $this->assertSame(TrainingStatus::COMPLETED, $training->fresh()->status);
+        $this->assertTrue(VatssaRequest::where('training_id', $training->id)->where('type', 'visiting_endorsement')->exists(), 'A completed Familiarisation raises a Visiting endorsement request.');
+    }
+
+    #[Test]
     public function a_training_in_the_theory_stage_cannot_be_paused(): void
     {
         $training = $this->trainingFor(User::factory()->create(), TrainingStatus::IN_QUEUE);
         $this->actingAs($this->userWithRole('atc-training-manager'))
             ->post(route('vatssa.training.pause', $training->id), ['until' => now()->addWeek()->format('Y-m-d'), 'reason' => 'away'])->assertSessionHasErrors();
         $this->assertNull($training->fresh()->paused_at);
+    }
+
+    #[Test]
+    public function a_coordinator_adds_tasks_and_open_requests_highlights_the_training(): void
+    {
+        $training = $this->trainingFor(User::factory()->create(), TrainingStatus::PRE_TRAINING);
+        $this->passTheory($training);
+        $pc = $this->userWithRole('pipeline-coordinator');
+
+        $this->actingAs($pc)->post(route('vatssa.training.request', $training->id), ['type' => 'other', 'message' => 'check the queue place'])->assertRedirect();
+        $this->actingAs($pc)->post(route('vatssa.training.request', $training->id), ['type' => 'other', 'message' => 'and the area'])->assertRedirect();
+        $this->assertSame(2, VatssaRequest::where('training_id', $training->id)->where('status', 'open')->count(), 'Several tasks may be open at once.');
+
+        $this->actingAs($pc)->post(route('vatssa.training.request', $training->id), ['type' => 'loa', 'message' => 'x', 'until' => now()->addWeek()->format('Y-m-d')])->assertRedirect();
+        $this->actingAs($pc)->get(route('requests'))->assertOk()->assertSee('Action needed only');
     }
 
     #[Test]
@@ -635,6 +1037,27 @@ class VatssaTheoryCompletedTest extends TestCase
 
         $this->assertFalse($atm->can('create', [TrainingReport::class, $training]));
         $this->assertFalse($atm->can('create', [TrainingExamination::class, $training]));
+    }
+
+    #[Test]
+    public function mark_ready_for_exam_moves_the_training_and_closes_the_mentors_request(): void
+    {
+        $mentor = $this->userWithRole('mentor');
+        $training = $this->trainingFor(User::factory()->create(), TrainingStatus::PRE_TRAINING);
+        $this->passTheory($training);
+        DB::table('trainings')->where('id', $training->id)->update(['status' => TrainingStatus::ACTIVE_TRAINING->value]);
+        $training->mentors()->attach($mentor->id, ['expire_at' => now()->addYear()]);
+        $this->actingAs($mentor)->post(route('vatssa.training.request', $training->id), ['type' => 'exam_ready', 'message' => 'ready'])->assertRedirect();
+
+        $actions = collect(VatssaTheoryStage::statusActions($training->fresh()))->pluck('label')->all();
+        $this->assertSame(['Mark ready for exam', 'Close training'], $actions);
+
+        $this->actingAs($this->userWithRole('pipeline-coordinator'))
+            ->patch(route('training.update.details', $training->id), ['status' => TrainingStatus::AWAITING_EXAM->value, 'mentors' => [$mentor->id]])->assertSessionHasNoErrors();
+
+        $this->assertSame(TrainingStatus::AWAITING_EXAM, $training->fresh()->status);
+        $this->assertSame(VatssaRequest::DONE, VatssaRequest::where('type', 'exam_ready')->first()->status);
+        $this->assertSame(['Mark not ready for exam', 'Close training'], collect(VatssaTheoryStage::statusActions($training->fresh()))->pluck('label')->all());
     }
 
     #[Test]
@@ -684,6 +1107,18 @@ class VatssaTheoryCompletedTest extends TestCase
             ->patch(route('training.update.details', $training->id), ['status' => TrainingStatus::CLOSED_BY_STAFF->value, 'closed_reason' => 'gone', 'mentors' => [$mentor->id]]);
         $this->assertSame(TrainingStatus::CLOSED_BY_STAFF, $training->fresh()->status);
         $this->assertSame(0, $training->mentors()->count());
+    }
+
+    #[Test]
+    public function open_requests_lists_requests_on_trainings_it_does_not_show(): void
+    {
+        $theory = $this->trainingFor(User::factory()->create(), TrainingStatus::IN_QUEUE);
+        VatssaRequest::raise($theory, 'other', 'Check this student', null);
+        VatssaRequest::raise($theory, 'other', 'And this', null);
+
+        $this->actingAs($this->userWithRole('admin'))->get('/trainings')->assertOk()
+            ->assertSee('Action needed on trainings not in the lists below')
+            ->assertSeeInOrder([$theory->user->name, 'Theory stage']);
     }
 
     #[Test]
@@ -1043,6 +1478,18 @@ class VatssaTheoryCompletedTest extends TestCase
     }
 
     #[Test]
+    public function a_rating_change_at_vatsim_during_training_tells_staff(): void
+    {
+        [$training] = $this->activeWithMentor(); // trains S2 (the test rating)
+        $training->user->forceFill(['rating' => 2])->saveQuietly(); // the factory rating is random: start from S1
+        $training->user->update(['rating' => 3]);
+
+        $this->assertSame(1, VatssaRequest::open()->where('training_id', $training->id)->where('type', 'other')->count());
+        $this->assertSame(1, VatssaStaffAlert::where('kind', 'rating_changed')->count());
+        $this->assertSame(TrainingStatus::ACTIVE_TRAINING, $training->fresh()->status, 'The training itself is left alone.');
+    }
+
+    #[Test]
     public function a_training_moved_to_priority_is_listed_once(): void
     {
         $training = $this->trainingFor(User::factory()->create(), TrainingStatus::PRE_TRAINING);
@@ -1064,6 +1511,28 @@ class VatssaTheoryCompletedTest extends TestCase
 
         $this->assertSame(TrainingStatus::ACTIVE_TRAINING, $training->fresh()->status);
         $this->assertFalse(VatssaPipelines::isPriority($training->fresh()), 'Only once the leave ends.');
+    }
+
+    #[Test]
+    public function the_expected_upgrade_after_a_passed_exam_raises_no_rating_alert(): void
+    {
+        [$training, $mentor] = $this->activeWithMentor();
+        DB::table('trainings')->where('id', $training->id)->update(['status' => TrainingStatus::AWAITING_EXAM->value]);
+        TrainingExamination::create(['training_id' => $training->id, 'examiner_id' => $mentor->id, 'examination_date' => now()->format('Y-m-d'), 'position_id' => Position::factory()->create()->id, 'result' => 'PASSED']);
+        VatssaRequest::query()->delete();
+
+        $training->user->update(['rating' => 3]);
+        $this->assertSame(0, VatssaStaffAlert::where('kind', 'rating_changed')->count());
+    }
+
+    #[Test]
+    public function a_training_without_a_mentor_cannot_be_marked_ready_for_exam(): void
+    {
+        $training = $this->trainingFor(User::factory()->create(), TrainingStatus::ACTIVE_TRAINING);
+        $this->assertNotContains(TrainingStatus::AWAITING_EXAM, VatssaTheoryStage::allowedTargets($training));
+
+        $training->mentors()->attach($this->userWithRole('mentor')->id, ['expire_at' => now()->addYear()]);
+        $this->assertContains(TrainingStatus::AWAITING_EXAM, VatssaTheoryStage::allowedTargets($training->fresh()));
     }
 
     #[Test]

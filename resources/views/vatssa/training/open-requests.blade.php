@@ -13,11 +13,14 @@
     $metas = \App\Models\VatssaTrainingMeta::peekMany($all);
     $lastReports = \Illuminate\Support\Facades\DB::table('training_reports')->whereIn('training_id', $all->pluck('id'))->where('draft', false)
         ->groupBy('training_id')->selectRaw('training_id, MAX(report_date) as last')->pluck('last', 'training_id');
-    $requests = collect();
+    $requests = \App\Models\VatssaRequest::open()->with(['training.ratings', 'training.area', 'student', 'creator'])->orderBy('created_at')->get()
+        ->filter(fn ($r) => $r->training !== null && Auth::user()->can('vatssaRequests', $r->training)); // only the viewer's own areas
     $openBy = $requests->groupBy('training_id');
     // Activity checks (interest emails) waiting for the student's answer, with their deadline.
     $checks = \App\Models\TrainingInterest::whereIn('training_id', $all->pluck('id'))->whereNull('confirmed_at')
         ->where('expired', \App\Helpers\InterestStatus::NOT_EXPIRED)->pluck('deadline', 'training_id');
+    // Requests on trainings these lists do not show: the Theory stage, or finished (a rating upgrade or visiting endorsement to do).
+    $offList = $requests->reject(fn ($r) => $all->contains('id', $r->training_id))->groupBy('training_id');
 
     // Paused trainings have their own section and leave the working lists until they resume.
     $paused = $all->filter(fn ($t) => $metas[$t->id]->isPaused($t));
@@ -33,7 +36,8 @@
     $lastReport = fn ($t) => $lastReports->get($t->id) ? \Illuminate\Support\Carbon::parse($lastReports->get($t->id)) : null;
     $open = fn ($t, $label = 'Open') => '<a href="' . route('training.show', $t->id) . '" class="btn btn-sm btn-outline-primary">' . $label . '</a>';
     $areas = $all->pluck('area.name')->filter()->unique()->sort()->values();
-    $legacyTasks = \App\Models\Task::where('status', \App\Helpers\TaskStatus::PENDING->value)->with('assignee', 'subject')->get();
+    $legacyTasks = \App\Models\Task::where('status', \App\Helpers\TaskStatus::PENDING->value)->with('assignee', 'subject', 'subjectTraining.area')->get()
+        ->filter(fn ($t) => $t->subjectTraining && Auth::user()->can('vatssaRequests', $t->subjectTraining));
 @endphp
 
 @include('vatssa.partials.pipeline-tabs', ['counts' => $all->countBy('vatssa_group')->all(), 'needs' => $needsMentor->countBy('vatssa_group')->all(),
@@ -54,6 +58,21 @@
     @endcan
 </div>
 
+@if($offList->isNotEmpty())
+    <div class="mb-3 small" id="vtOffList">
+            <div class="vt-callout mb-0 py-2"><i class="fas fa-circle-exclamation"></i><div class="flex-grow-1">
+                <div class="mb-1">Action needed on trainings not in the lists below</div>
+                @foreach($offList as $set)
+                    @php $r = $set->first(); @endphp
+                    <div class="vt-off py-1" data-group="{{ VatssaPipelines::of($r->training) }}"><div class="d-flex flex-wrap align-items-center gap-2">
+                        <a href="{{ route('training.show', $r->training_id) }}" class="fw-semibold">{{ $r->student?->name }}</a>
+                        <span class="vt-muted">{{ $r->training?->getInlineRatings() }} · {{ $r->training?->status->label() }}</span>
+                        <span class="ms-auto">@include('vatssa.requests._chips', ['rows' => $set])</span>
+                    </div></div>
+                @endforeach
+            </div></div>
+    </div>
+@endif
 
 
 @if($exam->isNotEmpty())
@@ -176,6 +195,8 @@
     <p class="small vt-muted mb-4">{{ $legacyTasks->count() }} old {{ $legacyTasks->count() === 1 ? 'task is' : 'tasks are' }} still open:
         {{ $legacyTasks->groupBy('assignee_user_id')->map(fn ($set) => $set->first()->assignee?->name . ' (' . $set->count() . ')')->implode(', ') }}. They close them under Tasks in the sidebar.</p>
 @endif
+
+@include('vatssa.requests._modals', ['requests' => $requests])
 
 <script>
 (function () {

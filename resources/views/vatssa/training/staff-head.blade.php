@@ -18,6 +18,7 @@
     <div class="float-end d-flex gap-2 align-items-center">
         @if($vt->can->edit)<a href="{{ route('training.edit', $training->id) }}" class="btn btn-sm btn-outline-secondary" title="Edit type, ratings and details"><i class="fas fa-pencil"></i></a>@endif
         <a href="https://stats.vatsim.net/stats/{{ $training->user_id }}" target="_blank" class="btn btn-sm btn-outline-secondary" title="VATSIM stats"><i class="fas fa-chart-simple"></i></a>
+        @include('vatssa.training.request-menu')
     </div>
     <div class="who"><a href="{{ route('user.show', $training->user_id) }}" title="Open the member page">{{ $training->user->name }}</a></div>
     <div class="small mt-1">
@@ -48,9 +49,18 @@
         </ul>
     @endif
 
-    @if($shOldTasks->isNotEmpty() || $shInterest)
+    @if($vt->openRequests->isNotEmpty() || $shOldTasks->isNotEmpty() || $shInterest)
         <div class="vt-needs mt-3">
             <div class="lbl"><i class="fas fa-hand"></i> Action needed</div>
+            @foreach($vt->openRequests as $r)
+                <div class="row-item">
+                    <i class="fas {{ $r->icon() }}"></i>
+                    <div class="flex-grow-1"><strong>{{ $r->label() }}</strong>@if($r->until) <span class="vt-muted">until {{ $r->until->toEuropeanDate() }}</span>@endif
+                        <span class="vt-muted">· {{ $r->creator?->name ?? 'Control Center' }}, {{ (int) $r->created_at->diffInDays(now(), true) }} days ago</span>
+                        <div class="small">{{ $r->message }}</div></div>
+                    @if($vt->can->requests)<button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#vtRqDone{{ $r->id }}">Handle</button>@endif
+                </div>
+            @endforeach
             @foreach($shOldTasks as $t)
                 <div class="row-item"><i class="fas {{ $t->type()->getIcon() }}"></i>
                     <div class="flex-grow-1"><strong>{{ $t->type()->getName() }}</strong> <span class="vt-muted">· old task with {{ $t->assignee?->name }}</span><div class="small">{{ $t->message ?: $t->type()->getText($t) }}</div></div></div>
@@ -60,6 +70,7 @@
                     <div class="flex-grow-1"><strong>Activity check sent</strong> <span class="vt-muted">· the student must answer by {{ $shInterest->deadline->toEuropeanDate() }}, or the training closes</span></div></div>
             @endif
         </div>
+        @include('vatssa.requests._modals', ['requests' => $vt->openRequests])
     @endif
 </div>
 <script>

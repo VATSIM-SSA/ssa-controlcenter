@@ -25,6 +25,7 @@
                 $pendingTaskCount = \Auth::user()->tasks->where('status', \App\Helpers\TaskStatus::PENDING)->count();
             @endphp
 
+            @if(! \App\Services\VatssaTheoryStage::on() || $pendingTaskCount) {{-- VATSSA: replaced by requests on Open Requests; shown only while old tasks are pending --}}
             <x-sidebar.item :href="route('tasks')" icon="fa-list" title="Tasks" :active="Route::is('tasks')">
                 @if($pendingTaskCount)
                     <span class="badge text-bg-danger">{{ $pendingTaskCount }}</span>

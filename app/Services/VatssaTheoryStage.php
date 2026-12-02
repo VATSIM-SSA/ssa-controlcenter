@@ -64,6 +64,7 @@ class VatssaTheoryStage
         self::gates();
         self::trainingEvents();
         self::ratingsChange();
+        self::examUpgradeRequests();
         self::mail();
         self::views();
 
@@ -235,6 +236,8 @@ class VatssaTheoryStage
     {
         Gate::define('vatssaOverride', fn (User $user, Training $training) => $user->hasPermission('training.override'));
         Gate::define('vatssaQueueDate', fn (User $user, Training $training) => $user->hasPermission('training.queue.manage'));
+        // With a training: only in its area (a role without an area covers them all). Daniël, 30 Nov.
+        Gate::define('vatssaRequests', fn (User $user, ?Training $training = null) => $user->hasPermission('training.requests.handle', $training?->area));
         Gate::define('vatssaTheoryList', fn (User $user) => $user->hasPermission('training.theory.manage'));
 
         Gate::before(function (User $user, string $ability, array $arguments) {
@@ -295,6 +298,25 @@ class VatssaTheoryStage
             VatssaTheoryJob::dispatch('created', $training->id)->afterCommit()->delay(now()->addSeconds(20));
         });
 
+        // The member's VATSIM rating changed while a training is open (Daniël, 29 Nov: do nothing to
+        // the training, tell staff). Only when the new rating already covers what is being trained.
+        User::updated(function (User $user) {
+            if (! self::on() || ! $user->wasChanged('rating')) {
+                return;
+            }
+            $new = VatssaTrainingRules::current($user);
+            foreach ($user->trainings()->where('status', '>=', TrainingStatus::IN_QUEUE->value)->with('ratings')->get() as $training) {
+                $top = $training->getHighestVatsimRating();
+                // A passed exam means the upgrade is expected: staff complete the training as normal.
+                if (! $top || $new->isLessThan($top->vatsim_rating) || self::hasPassedExam($training)) {
+                    continue;
+                }
+                $text = 'Rating changed at VATSIM to ' . $new->name . ' while training for ' . $training->getInlineRatings() . '. Check whether this training should continue or close.';
+                VatssaRequest::raise($training, 'other', $text, null);
+                app(VatssaStaffAlerts::class)->raise('rating_changed', $user->name . ' (CID ' . $user->id . '): ' . $text . ' Training ' . $training->id . '.', ['training_id' => $training->id]);
+            }
+        });
+
         Training::updating(function (Training $training) {
             if (! self::on() || ! $training->isDirty('status')) {
                 return;
@@ -328,15 +350,48 @@ class VatssaTheoryStage
                     'The training was closed' . ($training->closed_reason ? ': ' . $training->closed_reason : '') . '.');
             }
 
-            // Closing it ends its pause: otherwise
+            // Closing it any way completes a request to close it, and ends its pause: otherwise
             // vatssa:pause-resume would later tell the student a closed training has resumed.
             if ($training->status->isClosed()) {
+                VatssaRequest::open()->where('training_id', $training->id)->where('type', 'close')
+                    ->update(['status' => VatssaRequest::DONE, 'closed_by' => Auth::id(), 'closed_at' => now()]);
                 VatssaTrainingMeta::where('training_id', $training->id)->whereNotNull('paused_until')->update(['paused_until' => null, 'pause_reason' => null]);
+            }
+
+            if ($training->status === TrainingStatus::AWAITING_EXAM) {
+                VatssaRequest::open()->where('training_id', $training->id)->where('type', 'exam_ready')
+                    ->update(['status' => VatssaRequest::DONE, 'closed_by' => Auth::id(), 'closed_at' => now()]);
+            }
+
+            if ($training->status === TrainingStatus::COMPLETED && (int) $training->type === VatssaTrainingRules::FAMILIARISATION) {
+                VatssaRequest::raise($training, 'visiting_endorsement',
+                    'Familiarisation completed for ' . $training->getInlineRatings() . '. Create the visiting endorsement.', Auth::user());
             }
 
             if ($old->isClosed() && $training->status->isOpen()) {
                 VatssaTheoryJob::dispatch('reenrol', $training->id)->afterCommit();
             }
+        });
+    }
+
+    /**
+     * A passed practical exam raises a Rating upgrade request on Open requests,
+     * in place of upstream's task to a chosen person (the picker is hidden while the stage is on).
+     */
+    private static function examUpgradeRequests(): void
+    {
+        TrainingExamination::saved(function (TrainingExamination $exam) {
+            if (! self::on() || strtoupper((string) $exam->result) !== 'PASSED' || ! ($exam->wasRecentlyCreated || $exam->wasChanged('result'))) {
+                return;
+            }
+            $training = $exam->training;
+            if (! $training || VatssaTrainingRules::mentorFinishes($training)) {
+                return; // a checkout on the rating they already hold upgrades nothing
+            }
+            $rating = Rating::find(request()->input('subject_training_rating_id')) ?? $training->getHighestVatsimRating();
+            VatssaRequest::raise($training, 'rating_upgrade',
+                'Passed the practical exam' . ($rating ? ' for ' . $rating->name : '') . ' on ' . Carbon::parse($exam->examination_date)->toEuropeanDate() . '.',
+                $exam->examiner ?? Auth::user(), ['rating_id' => $rating?->id]);
         });
     }
 
@@ -385,12 +440,13 @@ class VatssaTheoryStage
             $user = Auth::user();
             $theory = app(VatssaTheory::class);
             $meta = VatssaTrainingMeta::peek($training);
-            $requests = collect();
+            $requests = VatssaRequest::where('training_id', $training->id)->with('creator', 'closer')->latest('id')->get();
             $can = (object) [
                 'update' => $user->can('update', $training),
                 'edit' => $user->can('edit', [Training::class, $training]),
                 'override' => $user->can('vatssaOverride', $training),
                 'queue' => $user->can('vatssaQueueDate', $training),
+                'requests' => $user->can('vatssaRequests', $training),
             ];
             $view->with('vt', (object) [
                 'on' => self::on(),
@@ -400,8 +456,8 @@ class VatssaTheoryStage
                 'theoryOpen' => $theory->theoryOpen($training),
                 'paused' => $meta->isPaused($training),
                 'pipeline' => VatssaPipelines::of($training),
-                'requests' => collect(),
-                'openRequests' => collect(),
+                'requests' => $requests,
+                'openRequests' => $requests->where('status', VatssaRequest::OPEN),
                 'can' => $can,
                 'barShown' => self::on() && ($can->update || $can->edit || $can->override),
             ]);

@@ -36,6 +36,10 @@ Route::prefix('training/{training}/vatssa')->name('vatssa.training.')->group(fun
     Route::post('/pause', [VatssaPauseController::class, 'pause'])->name('pause');
     Route::post('/resume', [VatssaPauseController::class, 'resume'])->name('resume');
 });
+// Requests and tasks: on the training's row on Open requests and on the training page (VatssaRequestController).
+Route::post('/training/{training}/vatssa/request', [VatssaRequestController::class, 'store'])->middleware('throttle:20,60')->name('vatssa.training.request');
+Route::post('/requests/{vatssaRequest}/done', [VatssaRequestController::class, 'complete'])->name('vatssa.requests.done');
+Route::post('/requests/{vatssaRequest}/decline', [VatssaRequestController::class, 'decline'])->name('vatssa.requests.decline');
 Route::get('/vatssa/training-options/{user}', [VatssaTheoryPagesController::class, 'trainingOptions'])->name('vatssa.training-options');
 Route::prefix('admin/vatssa')->name('vatssa.admin.')->controller(VatssaTheoryAdminController::class)->group(function () {
     Route::get('/theory-exams', 'exams')->name('theory-exams');

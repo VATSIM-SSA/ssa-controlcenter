@@ -52,6 +52,9 @@
                     <i class="fas fa-flag"></i>&nbsp;{{ $training->user->first_name }}'s training for {{ $training->getInlineRatings() }}
                 </h6>
 
+                @if(\App\Services\VatssaTheoryStage::on()) {{-- VATSSA: mentor requests go to the shared board --}}
+                    <div class="me-3">@include('vatssa.training.request-menu')</div> {{-- clear of the edge: this header has no right padding --}}
+                @else
                 @can('create', [\App\Models\Task::class])
                     <button class="btn btn-light btn-icon dropdown-toggle" type="button" id="dropdownMenuButton" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
                         <i class="fas fa-hand"></i> Request
@@ -69,6 +72,7 @@
                         </div>
                     </div>
                 @endcan
+                @endif {{-- VATSSA --}}
 
             </div>
             <div class="card-body">
@@ -636,6 +640,9 @@
             </div>
         </div>
 
+        @if(\App\Services\VatssaTheoryStage::on()) {{-- VATSSA: this training's mentor requests instead of upstream tasks --}}
+            @unless($vt->barShown) @include('vatssa.training.requests-card') @endunless {{-- staff see Action needed in the staff bar --}}
+        @else
         <div class="card shadow mb-4">
             <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
                 <h6 class="m-0 fw-bold text-white">
@@ -695,6 +702,7 @@
 
             </div>
         </div>
+        @endif {{-- VATSSA --}}
 
     </div>
 </div>
