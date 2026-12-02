@@ -154,10 +154,10 @@ class VatssaDiscordRulesTest extends TestCase
         $this->assertSame([...$withoutTrainee, 'trainee'], $this->seeded($full->fresh()->id)); // the queue counts
 
         $training->update(['type' => 5]);
-        $this->assertSame($withoutTrainee, $this->seeded($full->fresh()->id)); // familiarisation in the queue does not
+        $this->assertSame([...$withoutTrainee, 'trainee'], $this->seeded($full->fresh()->id)); // familiarisation counts too
 
         $training->update(['status' => 1]);
-        $this->assertSame($withoutTrainee, $this->seeded($full->fresh()->id)); // nor once it has started
+        $this->assertSame([...$withoutTrainee, 'trainee'], $this->seeded($full->fresh()->id)); // and once it has started
 
         $training->update(['type' => 1]);
         $this->assertSame([...$withoutTrainee, 'trainee'], $this->seeded($full->fresh()->id));

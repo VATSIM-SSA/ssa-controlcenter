@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Helpers\LogName;
+use App\Jobs\VatssaTheoryJob;
 use App\Models\User;
 use App\Services\ActivityLogService;
 use App\Services\VatssaControlAuthorisation;
@@ -338,8 +339,10 @@ class VatssaDiscordSyncController extends Controller
         $sent = collect($data['members'])->keyBy('discord_id');
 
         $toQueue = [];
-        DB::transaction(function () use ($data, $sent, $generatedAt, &$toQueue) {
+        $leftUsers = []; // VATSSA theory stage: members who left close their training
+        DB::transaction(function () use ($data, $sent, $generatedAt, &$toQueue, &$leftUsers) {
             $toQueue = [];
+            $leftUsers = [];
             $now = now();
             $existing = DB::table(self::MEMBERS)
                 ->when(! $data['complete'], fn ($q) => $q->whereIn('discord_id', $sent->keys()->merge($data['left'] ?? [])->map(fn ($id) => (string) $id)))
@@ -458,6 +461,9 @@ class VatssaDiscordSyncController extends Controller
                         ->update(['in_server' => false, 'left_at' => $now]);
                     if ($left) {
                         $log($id, $row->user_id ? (int) $row->user_id : null, 'left');
+                        if ($row->user_id) {
+                            $leftUsers[] = (int) $row->user_id;
+                        }
                     }
                 }
             }
@@ -477,6 +483,10 @@ class VatssaDiscordSyncController extends Controller
                 report($e);
                 DB::table(self::MEMBERS)->whereIn('user_id', array_values(array_unique($toQueue)))->update(['needs_sync' => true]);
             }
+        }
+
+        foreach (array_unique($leftUsers) as $cid) {
+            VatssaTheoryJob::dispatch('discord_left', $cid);
         }
 
         if ($data['complete']) {

@@ -270,6 +270,41 @@ class VatssaTheoryCompletedTest extends TestCase
     }
 
     #[Test]
+    public function the_discord_gate_refuses_off_discord_and_allows_when_unknown(): void
+    {
+        $gate = app(VatssaDiscordGate::class);
+        $this->assertSame(VatssaDiscordGate::UNKNOWN, $gate->status($this->training->user_id));
+        $this->assertTrue($gate->allows($this->training->user_id));
+
+        VatssaDiscordState::put('presence_at', now()->toIso8601String());
+        $this->assertFalse($gate->allows($this->training->user_id));
+
+        DB::table('vatssa_discord_members')->insert(['discord_id' => '111', 'user_id' => $this->training->user_id, 'in_server' => true, 'last_seen_at' => now()]);
+        $this->assertTrue($gate->allows($this->training->user_id));
+    }
+
+    #[Test]
+    public function leaving_discord_closes_the_training_and_alerts_staff(): void
+    {
+        DB::table('vatssa_discord_members')->insert(['discord_id' => '111', 'user_id' => $this->training->user_id, 'in_server' => false, 'last_seen_at' => now()]);
+        app(VatssaTheoryFlow::class)->discordLeft($this->training->user_id);
+
+        $training = $this->training->fresh();
+        $this->assertSame(TrainingStatus::CLOSED_BY_SYSTEM, $training->status);
+        $this->assertSame('Left the VATSSA Discord', $training->closed_reason);
+        $this->assertSame(1, VatssaStaffAlert::where('kind', 'discord_left')->count());
+    }
+
+    #[Test]
+    public function a_discord_override_keeps_the_training_open(): void
+    {
+        VatssaTrainingMeta::for($this->training)->forceFill(['discord_override_by' => 1, 'discord_override_reason' => 'x'])->save();
+        DB::table('vatssa_discord_members')->insert(['discord_id' => '111', 'user_id' => $this->training->user_id, 'in_server' => false, 'last_seen_at' => now()]);
+        app(VatssaTheoryFlow::class)->discordLeft($this->training->user_id);
+        $this->assertSame(TrainingStatus::PRE_TRAINING, $this->training->fresh()->status);
+    }
+
+    #[Test]
     public function the_bot_claims_and_reports_staff_alerts(): void
     {
         $alert = app(VatssaStaffAlerts::class)->raise('test', 'Hello staff');
@@ -1301,6 +1336,23 @@ class VatssaTheoryCompletedTest extends TestCase
     }
 
     #[Test]
+    public function staff_creating_a_training_below_the_hour_requirement_need_the_hour_override(): void
+    {
+        $rules = VatssaTrainingRules::class;
+        $s3 = Rating::firstOrCreate(['name' => 'S3'], ['vatsim_rating' => 4, 'description' => 'S3']);
+        $this->area->ratings()->syncWithoutDetaching([$s3->id => ['hour_requirement' => 50]]);
+        $short = User::factory()->create(['rating' => 3]);
+        $enough = User::factory()->create(['rating' => 3]);
+        Http::fake([
+            'api.vatsim.net/v2/members/' . $short->id . '/stats' => Http::response(['s2' => 20]),
+            'api.vatsim.net/v2/members/' . $enough->id . '/stats' => Http::response(['s2' => 60]),
+        ]);
+
+        $this->assertStringContainsString('20 hours on S2', $rules::hoursProblem($short, collect([$s3]), $this->area->id));
+        $this->assertNull($rules::hoursProblem($enough, collect([$s3]), $this->area->id));
+    }
+
+    #[Test]
     public function endorsements_need_the_area_minimum_rating_and_an_active_roster_place(): void
     {
         $rules = VatssaTrainingRules::class;
@@ -1338,6 +1390,17 @@ class VatssaTheoryCompletedTest extends TestCase
             $allowed ? $page->assertSee($url, false) : $page->assertDontSee($url, false);
             $this->actingAs($user)->get($url)->assertStatus($allowed ? 200 : 403);
         }
+    }
+
+    #[Test]
+    public function the_create_form_shows_overrides_only_to_those_who_can_use_them(): void
+    {
+        $this->actingAs($this->userWithRole('atc-training-manager'))->get(route('training.create'))->assertOk()
+            ->assertSee('name="discordOverride"', false)->assertSee('name="discordOverrideReason"', false)
+            ->assertSee('name="hoursOverride"', false)->assertSee('name="hoursOverrideReason"', false)
+            ->assertSee('name="moodleOverride"', false)->assertSee('name="moodleOverrideReason"', false);
+        $this->actingAs($this->userWithRole('pipeline-coordinator'))->get(route('training.create'))->assertOk()
+            ->assertDontSee('name="discordOverride"', false)->assertDontSee('name="hoursOverride"', false)->assertDontSee('name="moodleOverride"', false);
     }
 
     #[Test]
@@ -1395,6 +1458,35 @@ class VatssaTheoryCompletedTest extends TestCase
     }
 
     #[Test]
+    public function a_training_can_be_created_with_moodle_waived(): void
+    {
+        config(['vatssa.theory_automation' => true, 'vatssa.moodle.url' => 'http://moodle.test', 'vatssa.moodle.token' => 'token']);
+        $moodleCalls = 0;
+        Http::fake(['moodle.test/*' => function () use (&$moodleCalls) {
+            $moodleCalls++;
+
+            return Http::response([]);
+        }, '*' => Http::response([])]);
+        $data = $this->newS1Training();
+
+        $this->actingAs($this->userWithRole('atc-training-manager'))
+            ->post(route('training.store'), $data + ['moodleOverride' => 1, 'moodleOverrideReason' => 'Cannot use the platform'])
+            ->assertSessionHasNoErrors();
+
+        $training = Training::where('user_id', $data['user_id'])->firstOrFail();
+        app(VatssaTheoryFlow::class)->created($training); // safe to repeat: the job does this
+        $meta = VatssaTrainingMeta::find($training->id);
+        $this->assertNotNull($meta->moodle_override_by);
+        $this->assertSame('Cannot use the platform', $meta->moodle_override_reason);
+        $this->assertSame('Waived', $meta->moodleBadge()[0]);
+        $this->assertSame(0, $moodleCalls, 'Creating and enrolling never ask Moodle.');
+        $this->assertTrue($training->activities()->where('comment', 'like', '%Moodle waived%')->exists());
+        Notification::assertSentTo($training->user, VatssaTemplatedNotification::class,
+            fn ($n) => $n->key === 'request_received' && str_contains(json_encode((array) $n), 'You do not need an account on our training platform'));
+        Notification::assertNotSentTo($training->user, VatssaTemplatedNotification::class, fn ($n) => $n->key === 'enrolled');
+    }
+
+    #[Test]
     public function the_moodle_override_needs_a_reason(): void
     {
         Http::fake();
@@ -1403,6 +1495,19 @@ class VatssaTheoryCompletedTest extends TestCase
             ->post(route('training.store'), $data + ['moodleOverride' => 1, 'moodleOverrideReason' => ' '])
             ->assertSessionHasErrors('moodleOverrideReason');
         $this->assertFalse(Training::where('user_id', $data['user_id'])->exists());
+    }
+
+    #[Test]
+    public function a_coordinator_cannot_waive_moodle_when_creating_a_training(): void
+    {
+        Http::fake();
+        $data = $this->newS1Training();
+        $this->actingAs($this->userWithRole('pipeline-coordinator'))
+            ->post(route('training.store'), $data + ['moodleOverride' => 1, 'moodleOverrideReason' => 'Please'])
+            ->assertSessionHasNoErrors();
+
+        $training = Training::where('user_id', $data['user_id'])->firstOrFail();
+        $this->assertNull(VatssaTrainingMeta::find($training->id)?->moodle_override_by);
     }
 
     #[Test]

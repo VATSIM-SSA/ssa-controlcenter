@@ -42,6 +42,9 @@ use Illuminate\Validation\ValidationException;
  */
 class VatssaTheoryStage
 {
+    /** Discord override chosen on the staff create form, applied once the training exists. */
+    public static ?array $pendingDiscordOverride = null;
+
     /** Moodle override chosen on the staff create form (VatssaTrainingFormGuard). */
     public static ?array $pendingMoodleOverride = null;
 
@@ -282,6 +285,14 @@ class VatssaTheoryStage
     private static function trainingEvents(): void
     {
         Training::created(function (Training $training) {
+            if (self::$pendingDiscordOverride) {
+                VatssaTrainingMeta::for($training)->forceFill([
+                    'discord_override_by' => self::$pendingDiscordOverride['by'],
+                    'discord_override_reason' => self::$pendingDiscordOverride['reason'],
+                ])->save();
+                app(VatssaTheory::class)->log($training, 'Created without Discord membership. Reason: ' . self::$pendingDiscordOverride['reason'], User::find(self::$pendingDiscordOverride['by']));
+                self::$pendingDiscordOverride = null;
+            }
             if (self::$pendingMoodleOverride) {
                 VatssaTrainingMeta::for($training)->forceFill([
                     'moodle_override_by' => self::$pendingMoodleOverride['by'],
@@ -333,6 +344,10 @@ class VatssaTheoryStage
                 throw ValidationException::withMessages(['status' => 'The theory is not passed. Only a theory override or Not required lets this training move on.']);
             }
 
+            if ($old->isClosed() && $new->isOpen() && ! $meta->discord_override_by
+                && in_array(app(VatssaDiscordGate::class)->status($training->user_id), [VatssaDiscordGate::LEFT, VatssaDiscordGate::NOT_ON], true)) {
+                throw ValidationException::withMessages(['status' => 'This member is not on the VATSSA Discord. Reopening needs a Discord override.']);
+            }
         });
 
         Training::updated(function (Training $training) {

@@ -53,6 +53,13 @@
         </x-vatssa.action-modal>
     @endif
 
+    <x-vatssa.action-modal id="vtDiscord" icon="fa-users-slash" tone="#5865f2" title="Waive the Discord requirement" submit="Waive Discord requirement" submitClass="btn-warning" :action="route('vatssa.training.requirement', $training->id)"
+        description="This training is no longer closed when the student leaves or is not on the VATSSA Discord. Use it only when they cannot join for a reason you accept.">
+        <input type="hidden" name="what" value="discord">
+        <label class="form-label fw-semibold" for="vtDiscordReason">Reason</label>
+        <textarea class="form-control" id="vtDiscordReason" name="reason" rows="2" maxlength="500" required></textarea>
+    </x-vatssa.action-modal>
+
     <x-vatssa.action-modal id="vtMoodle" icon="fa-school-circle-xmark" tone="#c98a00" title="Waive Moodle" submit="Waive Moodle" submitClass="btn-warning" :action="route('vatssa.training.requirement', $training->id)"
         description="CC stops trying to find or enrol a Moodle account for this training. Theory then needs an override or Not required.">
         <input type="hidden" name="what" value="moodle">

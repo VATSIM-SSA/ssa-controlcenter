@@ -26,6 +26,8 @@ use App\Notifications\TrainingPreStatusNotification;
 use App\Services\ActivityLogService;
 use App\Services\SoloEndorsementService;
 use App\Services\TrainingService;
+use App\Services\VatssaDiscordGate;
+use App\Services\VatssaTheoryStage;
 use App\Tasks\Types\RatingUpgrade;
 use Carbon\Carbon;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -235,8 +237,13 @@ class TrainingController extends Controller
 
         // Training_level comes from the application, ratings comes from the manual creation, we need to seperate those.
         if (isset($data['training_level'])) {
-            if (! $request->boolean('requirementsAcknowledged')) {
-                return redirect()->back()->withErrors('Please confirm you are in the Discord and have logged into the Training Platform.');
+            // VATSSA: with the theory stage on, Discord membership is checked, not ticked.
+            if (! VatssaTheoryStage::on()) {
+                if (! $request->boolean('requirementsAcknowledged')) {
+                    return redirect()->back()->withErrors('Please confirm you are in the Discord and have logged into the Training Platform.');
+                }
+            } elseif (! app(VatssaDiscordGate::class)->allows(Auth::id())) {
+                return redirect()->back()->withErrors('You must join the VATSSA Discord before you apply for training: ' . Setting::get('linkDiscord'));
             }
 
             $ratings = Rating::find(explode('+', $data['training_level']));
@@ -264,8 +271,16 @@ class TrainingController extends Controller
                 }
             }
         } elseif (isset($data['ratings'])) {
-            if (! $request->boolean('requirementsAcknowledged')) {
-                return redirect()->back()->withErrors('Please confirm you have checked that this member is in the VATSSA Discord and on Moodle.');
+            // VATSSA: with the theory stage on, Discord is checked; only training.override may create without it.
+            if (! VatssaTheoryStage::on()) {
+                if (! $request->boolean('requirementsAcknowledged')) {
+                    return redirect()->back()->withErrors('Please confirm you have checked that this member is in the VATSSA Discord and on Moodle.');
+                }
+            } elseif (! app(VatssaDiscordGate::class)->allows((int) ($data['user_id'] ?? Auth::id()))) {
+                if (! ($request->boolean('discordOverride') && Auth::user()->hasPermission('training.override') && strlen(trim((string) $request->input('discordOverrideReason'))) >= 3)) {
+                    return redirect()->back()->withInput()->withErrors('This member is not on the VATSSA Discord. Only the Discord override (with a reason) lets you create the training.');
+                }
+                VatssaTheoryStage::$pendingDiscordOverride = ['by' => Auth::id(), 'reason' => mb_substr(trim((string) $request->input('discordOverrideReason')), 0, 500)];
             }
 
             $ratings = Rating::find($data['ratings']);

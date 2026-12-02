@@ -2,8 +2,11 @@
      stage), every exception set by hand, and "Action needed": the open requests and tasks, handled right here.
      Reads $vt; $relatedTasks is upstream's (old tasks still open show here too). --}}
 @php
+    use App\Services\VatssaDiscordGate;
+
     $shMeta = $vt->meta->loadMissing('stateBy', 'discordOverrideBy', 'moodleOverrideBy');
     $shOpen = $training->status->isOpen();
+    $shDiscord = app(VatssaDiscordGate::class)->status($training->user_id);
     $shPriority = \App\Services\VatssaPipelines::isPriority($training, $shMeta);
     $shExceptions = array_values(array_filter([
         $shMeta->isManual() ? ['fas fa-forward', \App\Models\VatssaTrainingMeta::label($shMeta->theory_state), $shMeta->stateBy?->name, $shMeta->theory_state_reason] : null,
@@ -36,6 +39,13 @@
         @if($vt->inTheory)
             @php [$shMoodleLabel, $shMoodleTone] = $shMeta->moodle_override_by ? ['Waived', 'warn'] : $shMeta->moodleBadge(); @endphp
             <span class="vt-pill {{ $shMoodleTone }}"><i class="fas fa-school"></i>Moodle: {{ $shMoodleLabel }}</span>
+        @endif
+        @if($shOpen)
+            @if($shMeta->discord_override_by)<span class="vt-pill warn"><i class="fab fa-discord"></i>Discord waived</span>
+            @elseif($shDiscord === VatssaDiscordGate::IN)<span class="vt-pill passed"><i class="fab fa-discord"></i>On Discord</span>
+            @elseif($shDiscord === VatssaDiscordGate::UNKNOWN)<span class="vt-pill muted"><i class="fab fa-discord"></i>Discord not checked yet</span>
+            @else<span class="vt-pill danger"><i class="fab fa-discord"></i>{{ $shDiscord === VatssaDiscordGate::LEFT ? 'Left Discord' : 'Not on Discord' }}</span>@endif
+            @if(! $shMeta->discord_override_by && $vt->can->override)<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 small" data-bs-toggle="modal" data-bs-target="#vtDiscord" title="The student can stay in training without being on the VATSSA Discord"><i class="fab fa-discord"></i> Waive Discord requirement</button>@endif
         @endif
         @if($vt->paused)<span class="vt-pill muted"><i class="fas fa-pause"></i>Paused{{ $shMeta->paused_until ? ' until ' . $shMeta->paused_until->toEuropeanDate() : '' }}</span>@endif
         @if($shPriority)<span class="vt-pill danger"><i class="fas fa-bolt"></i>Priority list since {{ $shMeta->mentor_lost_at->toEuropeanDate() }}</span>@endif

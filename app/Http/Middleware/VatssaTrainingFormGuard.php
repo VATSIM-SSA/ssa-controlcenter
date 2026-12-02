@@ -62,6 +62,12 @@ class VatssaTrainingFormGuard
                 return back()->withInput()->withErrors(['status' => $target->label() . ': ' . VatssaTheoryStage::whyNot($training, $target)]);
             }
 
+            // Also checked when it is saved, but by then upstream has written the timeline line.
+            if ($target?->isOpen() && $training->status->isClosed() && ! VatssaTrainingMeta::peek($training)->discord_override_by
+                && ! app(VatssaDiscordGate::class)->allows((int) $training->user_id)) {
+                return back()->withInput()->withErrors(['status' => 'This member is not on the VATSSA Discord. Reopening needs a Discord override.']);
+            }
+
             // A closed training can still hold its old mentor (closed before the theory stage, or an
             // import). Reopening never brings them back: it would be refused in the Theory stage, and
             // would start Active training from the waiting list. Upstream detaches when none is sent.

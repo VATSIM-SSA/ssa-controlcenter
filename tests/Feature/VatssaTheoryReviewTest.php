@@ -153,6 +153,68 @@ class VatssaTheoryReviewTest extends TestCase
     }
 
     #[Test]
+    public function with_the_stage_off_creating_needs_the_tick_box_and_not_discord(): void
+    {
+        config(['vatssa.theory_stage' => false]);
+        VatssaDiscordState::put('presence_at', now()->toIso8601String()); // the bot reports; the student is not on Discord
+        Http::fake(['api.vatsim.net/*' => Http::response([], 404)]);
+        $student = User::factory()->create();
+        $data = ['user_id' => $student->id, 'training_area' => $this->area->id, 'ratings' => [$this->s2->id], 'type' => 1, 'experience' => 1];
+        $this->actingAs($this->staff('pipeline-coordinator'));
+
+        $this->get(route('training.create'))->assertOk()->assertSee('id="requirementsAcknowledged"', false);
+        $this->post(route('training.store'), $data)->assertSessionHasErrors();
+        $this->assertFalse(Training::where('user_id', $student->id)->exists());
+        $this->post(route('training.store'), $data + ['requirementsAcknowledged' => 1])->assertSessionHasNoErrors();
+        $this->assertTrue(Training::where('user_id', $student->id)->exists());
+    }
+
+    #[Test]
+    public function with_the_stage_on_creating_checks_discord_and_only_an_override_gets_past_it(): void
+    {
+        VatssaDiscordState::put('presence_at', now()->toIso8601String());
+        Http::fake(['api.vatsim.net/*' => Http::response([], 404)]);
+        config(['app.mode' => 'division', 'app.owner_code' => 'SSA']);
+        $s1 = Rating::factory()->create(['vatsim_rating' => 2, 'name' => 'S1']);
+        $student = User::factory()->create(['rating' => 1, 'division' => 'SSA']);
+        $data = ['user_id' => $student->id, 'training_area' => $this->area->id, 'ratings' => [$s1->id], 'type' => 1, 'experience' => 1];
+        $message = 'This member is not on the VATSSA Discord. Only the Discord override (with a reason) lets you create the training.';
+
+        $this->actingAs($this->staff('pipeline-coordinator'));
+        $this->post(route('training.store'), $data + ['requirementsAcknowledged' => 1, 'discordOverride' => 1, 'discordOverrideReason' => 'Not allowed to'])
+            ->assertSessionHasErrors();
+        $this->assertSame($message, session('errors')->first());
+        $this->assertFalse(Training::where('user_id', $student->id)->exists());
+
+        $this->actingAs($this->staff('admin'));
+        $this->post(route('training.store'), $data + ['discordOverride' => 1, 'discordOverrideReason' => 'Joins this week'])->assertSessionHasNoErrors();
+        $this->assertTrue(Training::where('user_id', $student->id)->exists());
+    }
+
+    #[Test]
+    public function with_the_stage_on_a_student_off_discord_cannot_apply(): void
+    {
+        VatssaDiscordState::put('presence_at', now()->toIso8601String());
+        Http::fake(['api.vatsim.net/*' => Http::response([], 404)]);
+        config(['app.mode' => 'division', 'app.owner_code' => 'SSA']);
+        $s1 = Rating::factory()->create(['vatsim_rating' => 2, 'name' => 'S1']);
+        $this->area->ratings()->attach($s1->id, ['required_vatsim_rating' => 1, 'allow_bundling' => true, 'hour_requirement' => 0, 'queue_length_low' => 0, 'queue_length_high' => 0]);
+        $student = User::factory()->create(['rating' => 1, 'division' => 'SSA']);
+        $data = ['training_level' => (string) $s1->id, 'training_area' => $this->area->id, 'motivation' => 'I would like to learn.', 'experience' => 3];
+
+        $this->actingAs($student)->post(route('training.store'), $data + ['requirementsAcknowledged' => 1]);
+        $this->assertStringContainsString('join the VATSSA Discord', session('errors')?->first() ?? 'no error');
+        $this->assertFalse(Training::where('user_id', $student->id)->exists());
+
+        session()->flush();
+        DB::table('vatssa_discord_members')->insert(['discord_id' => '1', 'user_id' => $student->id, 'in_server' => true, 'last_seen_at' => now()]);
+        $this->actingAs($student)->post(route('training.store'), $data)->assertSessionHasNoErrors();
+        $this->assertTrue(Training::where('user_id', $student->id)->exists());
+    }
+
+    // Theory and results ---------------------------------------------------------------------
+
+    #[Test]
     public function undoing_an_override_really_goes_back_to_theory(): void
     {
         $training = $this->training(TrainingStatus::IN_QUEUE);
@@ -445,6 +507,18 @@ class VatssaTheoryReviewTest extends TestCase
     }
 
     #[Test]
+    public function a_refused_reopening_leaves_nothing_on_the_timeline(): void
+    {
+        $training = $this->training(TrainingStatus::CLOSED_BY_STAFF);
+        VatssaDiscordState::put('presence_at', now()->toIso8601String());
+        $before = $training->activities()->count();
+
+        $this->actingAs($this->staff('admin'))->patch(route('training.update.details', $training->id), ['status' => TrainingStatus::IN_QUEUE->value])->assertSessionHasErrors('status');
+        $this->assertSame(TrainingStatus::CLOSED_BY_STAFF, $training->fresh()->status);
+        $this->assertSame($before, $training->activities()->count());
+    }
+
+    #[Test]
     public function only_one_person_changes_a_training_at_a_time(): void
     {
         $training = $this->waiting();
@@ -553,6 +627,22 @@ class VatssaTheoryReviewTest extends TestCase
         $this->fakeMoodle(fn () => []);
         app(VatssaTheoryFlow::class)->moodleLogin($training->user_id);
         Notification::assertNotSentTo($training->user, VatssaTemplatedNotification::class);
+    }
+
+    #[Test]
+    public function leaving_discord_closes_only_a_member_who_is_still_out_and_tells_the_mentor(): void
+    {
+        config(['vatssa.theory_automation' => true]);
+        [$training, $mentor] = $this->active();
+        DB::table('vatssa_discord_members')->insert(['discord_id' => '1', 'user_id' => $training->user_id, 'in_server' => true, 'last_seen_at' => now()]);
+        app(VatssaTheoryFlow::class)->discordLeft($training->user_id);
+        $this->assertSame(TrainingStatus::ACTIVE_TRAINING, $training->fresh()->status, 'They are back.');
+
+        DB::table('vatssa_discord_members')->update(['in_server' => false]);
+        app(VatssaTheoryFlow::class)->discordLeft($training->user_id);
+        $this->assertSame(TrainingStatus::CLOSED_BY_SYSTEM, $training->fresh()->status);
+        $this->assertSame(0, $training->mentors()->count());
+        $this->assertCount(1, Notification::sent($mentor, VatssaTemplatedNotification::class, fn ($n) => $n->key === 'mentor_released'));
     }
 
     #[Test]
