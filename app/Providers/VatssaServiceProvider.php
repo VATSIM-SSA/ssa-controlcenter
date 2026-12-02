@@ -50,11 +50,10 @@ class VatssaServiceProvider extends ServiceProvider
             return $ability === 'togglePreTrainingCompleted' ? false : null;
         });
 
-        // Staff with training.update in the training's area mark the theory as
-        // passed: Pipeline Coordinator, ATC Training Manager, admin. Not mentors,
-        // not students. Open trainings only.
+        // Until the theory stage is on, staff with training.update in the training's area mark
+        // the theory as passed by hand, on open trainings only.
         Gate::define('toggleTheoryCompleted', function (User $user, Training $training) {
-            return $training->status->isOpen() && $user->hasPermission('training.update', $training->area);
+            return ! VatssaTheoryStage::on() && $training->status->isOpen() && $user->hasPermission('training.update', $training->area);
         });
 
         // The theory stage: Moodle results, the Theory list, gates, overrides,

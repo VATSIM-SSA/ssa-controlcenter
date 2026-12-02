@@ -118,10 +118,287 @@ class VatssaTheoryReviewTest extends TestCase
     // Both switches off ---------------------------------------------------------------------
 
     #[Test]
+    public function with_the_stage_off_moodle_changes_no_status_and_makes_no_row(): void
+    {
+        config(['vatssa.theory_stage' => false]);
+        $training = $this->training(TrainingStatus::IN_QUEUE);
+        $flow = app(VatssaTheoryFlow::class);
+        $flow->moodleLogin($training->user_id);
+        $flow->recordAttempt($training->user_id, 100, $this->moodleAttempt(1, true));
+
+        $this->assertSame(TrainingStatus::IN_QUEUE, $training->fresh()->status);
+        $this->assertNull(VatssaTrainingMeta::find($training->id));
+        $this->assertSame(1, VatssaTheoryResult::count(), 'The result itself is kept.');
+
+        $this->actingAs($this->staff('admin'))->post(route('vatssa.training.theory', $training->id), ['state' => 'not_required', 'reason' => 'Old page'])->assertSessionHasErrors();
+        app(VatssaTheory::class)->setManual($training, VatssaTrainingMeta::NOT_REQUIRED, 'training', 'x', $this->staff('admin'));
+        $this->assertSame(TrainingStatus::IN_QUEUE, $training->fresh()->status);
+    }
+
+    #[Test]
+    public function with_the_stage_off_coordinators_still_mark_theory_by_hand(): void
+    {
+        $training = $this->training(TrainingStatus::PRE_TRAINING);
+        $coordinator = $this->staff('pipeline-coordinator');
+        $this->actingAs($coordinator)->post(route('training.action.theory', $training->id), ['completed' => 1])->assertForbidden();
+
+        config(['vatssa.theory_stage' => false]);
+        $this->get(route('training.show', $training->id))->assertOk()->assertSee('Mark theory as completed');
+        $this->post(route('training.action.theory', $training->id), ['completed' => 1])->assertRedirect($training->path());
+        $this->post(route('training.action.theory', $training->id), ['completed' => 1]);
+        $this->assertTrue((bool) $training->fresh()->theory_completed);
+        $this->assertSame(1, $training->activities()->where('type', 'THEORY')->count(), 'A repeat changes nothing.');
+        $this->get(route('requests'))->assertOk()->assertSee('Theory completed');
+        $this->actingAs($training->user)->post(route('training.action.theory', $training->id), ['completed' => 0])->assertForbidden();
+    }
+
+    #[Test]
+    public function undoing_an_override_really_goes_back_to_theory(): void
+    {
+        $training = $this->training(TrainingStatus::IN_QUEUE);
+        $this->actingAs($this->staff('admin'));
+        $this->post(route('vatssa.training.theory', $training->id), ['state' => 'overridden', 'scope' => 'permanent', 'reason' => 'Wrong student']);
+        $this->assertSame(TrainingStatus::PRE_TRAINING, $training->fresh()->status);
+
+        $this->post(route('vatssa.training.theory', $training->id), ['state' => 'clear']);
+        $this->assertSame(TrainingStatus::IN_QUEUE, $training->fresh()->status);
+        $this->assertFalse(app(VatssaTheory::class)->hasPassed($training->user_id, $this->s2->id));
+    }
+
+    #[Test]
+    public function an_override_does_not_carry_over_to_new_ratings(): void
+    {
+        VatssaTheoryExam::create(['rating_id' => $this->s3->id, 'moodle_course_id' => 11, 'moodle_quiz_id' => 101]);
+        $training = $this->training(TrainingStatus::IN_QUEUE);
+        $admin = $this->staff('admin');
+        $theory = app(VatssaTheory::class);
+        $theory->setManual($training, VatssaTrainingMeta::OVERRIDDEN, 'permanent', 'Passed elsewhere', $admin);
+
+        $training->ratings()->sync([$this->s3->id]);
+        $theory->ratingsChanged($training->fresh(), $admin);
+
+        $this->assertSame(VatssaTrainingMeta::NOT_PASSED, VatssaTrainingMeta::find($training->id)->theory_state);
+        $this->assertSame(TrainingStatus::IN_QUEUE, $training->fresh()->status);
+        $this->assertTrue($theory->hasPassed($training->user_id, $this->s2->id), 'The S2 pass still counts for S2.');
+    }
+
+    #[Test]
+    public function a_passed_training_changed_to_a_rating_without_an_exam_waits_for_not_required(): void
+    {
+        $training = $this->waiting();
+        $training->ratings()->sync([$this->s3->id]);
+        app(VatssaTheory::class)->ratingsChanged($training->fresh(), null);
+        $this->assertSame(TrainingStatus::IN_QUEUE, $training->fresh()->status);
+    }
+
+    #[Test]
+    public function the_first_row_keeps_the_old_theory_mark(): void
+    {
+        $training = $this->training(TrainingStatus::PRE_TRAINING, null, ['theory_completed' => true]);
+        VatssaTrainingMeta::whereKey($training->id)->delete();
+
+        $meta = VatssaTrainingMeta::for(Training::find($training->id))->fresh();
+        $this->assertTrue($meta->theoryDone());
+        $this->assertTrue($meta->enrolled, 'The automation does not enrol or email them.');
+        $this->assertNotNull($meta->queue_date);
+    }
+
+    #[Test]
+    public function a_pass_that_arrives_during_the_sync_is_kept(): void
+    {
+        $training = $this->training(TrainingStatus::IN_QUEUE);
+        $flow = app(VatssaTheoryFlow::class);
+        $flow->recordAttempt($training->user_id, 100, $this->moodleAttempt(1, false));
+        $this->fakeMoodle(function () use ($flow, $training) {
+            // The list was read before this pass; its push lands before the sync compares.
+            $flow->recordAttempt($training->user_id, 100, $this->moodleAttempt(2, true));
+
+            return [$this->moodleAttempt(1, false)];
+        });
+
+        $flow->pullAttempts($training);
+        $this->assertTrue((bool) VatssaTheoryResult::where('moodle_attempt_id', 2)->value('passed'));
+        $this->assertSame(TrainingStatus::PRE_TRAINING, $training->fresh()->status);
+    }
+
+    #[Test]
+    public function an_empty_list_deletes_nothing_and_alerts_staff_once(): void
+    {
+        $training = $this->training(TrainingStatus::IN_QUEUE);
+        $flow = app(VatssaTheoryFlow::class);
+        $flow->recordAttempt($training->user_id, 100, $this->moodleAttempt(1, false));
+        $this->fakeMoodle(fn () => []);
+
+        $flow->pullAttempts($training);
+        $flow->pullAttempts($training);
+        $this->assertSame(1, VatssaTheoryResult::count());
+        $this->assertSame(1, VatssaStaffAlert::where('kind', 'attempts_missing')->count());
+    }
+
+    #[Test]
+    public function one_short_list_is_not_enough_to_delete_an_attempt(): void
+    {
+        $training = $this->training(TrainingStatus::IN_QUEUE);
+        $flow = app(VatssaTheoryFlow::class);
+        $flow->recordAttempt($training->user_id, 100, $this->moodleAttempt(1, false));
+        $flow->recordAttempt($training->user_id, 100, $this->moodleAttempt(2, false));
+        $reads = 0;
+        $this->fakeMoodle(function () use (&$reads) {
+            return ++$reads === 1 ? [$this->moodleAttempt(2, false)] : [$this->moodleAttempt(1, false), $this->moodleAttempt(2, false)];
+        });
+
+        $flow->pullAttempts($training);
+        $this->assertSame(2, VatssaTheoryResult::count());
+    }
+
+    #[Test]
+    public function an_attempt_never_moves_to_another_member(): void
+    {
+        $owner = $this->training(TrainingStatus::IN_QUEUE);
+        $other = $this->training(TrainingStatus::IN_QUEUE);
+        $flow = app(VatssaTheoryFlow::class);
+        $flow->recordAttempt($owner->user_id, 100, $this->moodleAttempt(1, true));
+
+        $this->assertNull($flow->recordAttempt($other->user_id, 100, $this->moodleAttempt(1, true)));
+        $flow->recordAttempt($other->user_id, 100, ['attempt_id' => 1, 'deleted' => true]);
+        $this->assertSame($owner->user_id, (int) VatssaTheoryResult::sole()->user_id);
+        $this->assertSame(TrainingStatus::IN_QUEUE, $other->fresh()->status);
+        $this->assertSame(1, VatssaStaffAlert::where('kind', 'attempt_owner')->count());
+    }
+
+    #[Test]
+    public function a_moodle_account_that_belongs_to_someone_else_cannot_be_linked(): void
+    {
+        $training = $this->training(TrainingStatus::IN_QUEUE);
+        $other = User::factory()->create();
+        Queue::fake();
+        $this->fakeMoodle(fn () => [], username: (string) $other->id);
+        $this->actingAs($this->staff('admin'))->post(route('vatssa.training.moodle-link', $training->id), ['moodle_user_id' => 5])->assertSessionHasErrors();
+        $this->assertSame(0, DB::table('vatssa_moodle_links')->count());
+        Queue::assertNotPushed(VatssaTheoryJob::class, fn ($job) => $job->action === 'sync');
+    }
+
+    #[Test]
+    public function a_moodle_account_already_linked_to_someone_else_cannot_be_linked(): void
+    {
+        $training = $this->training(TrainingStatus::IN_QUEUE);
+        $other = User::factory()->create();
+        Queue::fake();
+        $this->fakeMoodle(fn () => []); // its username is nobody's CID, so only the existing link can refuse it
+        DB::table('vatssa_moodle_links')->insert(['user_id' => $other->id, 'moodle_user_id' => 6, 'created_at' => now(), 'updated_at' => now()]);
+
+        $this->actingAs($this->staff('admin'))->post(route('vatssa.training.moodle-link', $training->id), ['moodle_user_id' => 6])
+            ->assertRedirect()->assertSessionHasErrors();
+        $this->assertSame(0, DB::table('vatssa_moodle_links')->where('user_id', $training->user_id)->count());
+        Queue::assertNotPushed(VatssaTheoryJob::class, fn ($job) => $job->action === 'sync');
+    }
+
+    #[Test]
     public function one_quiz_belongs_to_one_rating(): void
     {
         $this->actingAs($this->staff('admin'));
         $this->post(route('vatssa.admin.theory-exams.save'), ['rating_id' => $this->s3->id, 'moodle_course_id' => 11, 'moodle_quiz_id' => 100])->assertSessionHasErrors('moodle_quiz_id');
         $this->post(route('vatssa.admin.theory-exams.save'), ['rating_id' => $this->s2->id, 'moodle_course_id' => 12, 'moodle_quiz_id' => 100])->assertSessionHasNoErrors();
+    }
+
+    #[Test]
+    public function the_student_does_not_see_the_mentors_emails_or_moodle_errors(): void
+    {
+        [$training, $mentor] = $this->active();
+        VatssaEmailLog::create(['user_id' => $mentor->id, 'training_id' => $training->id, 'to_address' => 'm@example.org', 'subject' => 'PRIVATE-MENTOR-MAIL', 'category' => 'other', 'sent_at' => now()]);
+        VatssaEmailLog::create(['user_id' => $training->user_id, 'training_id' => $training->id, 'to_address' => 's@example.org', 'subject' => 'MY-MAIL', 'category' => 'training', 'sent_at' => now()]);
+        VatssaTrainingMeta::for($training)->forceFill(['moodle_sync_state' => 'failed', 'moodle_sync_error' => 'PRIVATE-HOST', 'moodle_sync_since' => now()])->save();
+
+        $this->actingAs($training->user->fresh())->get(route('training.show', $training->id))->assertOk()->assertSee('MY-MAIL')->assertDontSee('PRIVATE-');
+        $this->actingAs($this->staff('admin'))->get(route('training.show', $training->id))->assertOk()->assertSee('PRIVATE-MENTOR-MAIL')->assertSee('PRIVATE-HOST');
+    }
+
+    #[Test]
+    public function the_same_pass_seen_twice_is_logged_and_emailed_once(): void
+    {
+        config(['vatssa.theory_automation' => true]);
+        $training = $this->training(TrainingStatus::IN_QUEUE);
+        [$push, $sync] = [Training::find($training->id), Training::find($training->id)];
+        VatssaTrainingMeta::for($push);
+        VatssaTrainingMeta::for($sync); // both have read Not passed
+        VatssaTheoryResult::create(['user_id' => $training->user_id, 'rating_id' => $this->s2->id, 'passed' => true, 'source' => 'moodle', 'moodle_attempt_id' => 1]);
+
+        $this->assertTrue(app(VatssaTheory::class)->refresh($push));
+        $this->assertFalse(app(VatssaTheory::class)->refresh($sync));
+        $this->assertCount(1, Notification::sent($training->user, VatssaTemplatedNotification::class, fn ($n) => $n->key === 'theory_passed'));
+    }
+
+    // Moodle enrolment, closures and emails ----------------------------------------------------------
+
+    #[Test]
+    public function a_training_without_an_exam_is_enrolled_once_one_is_linked(): void
+    {
+        config(['vatssa.theory_automation' => true]);
+        $training = $this->training(TrainingStatus::IN_QUEUE, $this->s3);
+        $calls = [];
+        $this->fakeMoodle(fn () => [], $calls);
+        $flow = app(VatssaTheoryFlow::class);
+        $flow->retry($training);
+        $this->assertFalse((bool) VatssaTrainingMeta::find($training->id)->enrolled);
+        Notification::assertNotSentTo($training->user, VatssaTemplatedNotification::class);
+
+        VatssaTheoryExam::create(['rating_id' => $this->s3->id, 'moodle_course_id' => 11, 'moodle_quiz_id' => 101]);
+        $flow->retry($training->fresh());
+        $this->assertTrue((bool) VatssaTrainingMeta::find($training->id)->enrolled);
+        $this->assertContains('enrol_manual_enrol_users', $calls);
+    }
+
+    #[Test]
+    public function a_failed_re_enrolment_is_retried_without_another_email(): void
+    {
+        config(['vatssa.theory_automation' => true]);
+        $training = $this->training(TrainingStatus::IN_QUEUE);
+        VatssaTrainingMeta::for($training)->forceFill(['enrolled' => true, 'attempts_reset' => true, 'moodle_sync_state' => 'failed', 'moodle_sync_since' => now()])->save();
+        $calls = [];
+        $this->fakeMoodle(fn () => [], $calls);
+
+        $this->artisan('vatssa:theory-sync --retry-only')->assertSuccessful();
+        $this->assertContains('enrol_manual_enrol_users', $calls);
+        $this->assertSame('ok', VatssaTrainingMeta::find($training->id)->moodle_sync_state);
+        Notification::assertNotSentTo($training->user, VatssaTemplatedNotification::class);
+    }
+
+    #[Test]
+    public function changing_an_exam_enrols_the_students_it_affects_again(): void
+    {
+        config(['vatssa.theory_automation' => true]);
+        $training = $this->training(TrainingStatus::IN_QUEUE);
+        VatssaTrainingMeta::for($training)->forceFill(['enrolled' => true, 'moodle_sync_state' => 'ok'])->save();
+        Queue::fake();
+        $this->actingAs($this->staff('admin'))->post(route('vatssa.admin.theory-exams.save'), ['rating_id' => $this->s2->id, 'moodle_course_id' => 99, 'moodle_quiz_id' => 100])->assertSessionHasNoErrors();
+        Queue::assertPushed(VatssaTheoryJob::class, fn ($job) => $job->action === 'reenrol' && $job->id === $training->id);
+    }
+
+    #[Test]
+    public function sync_now_and_a_new_link_work_on_an_enrolled_training(): void
+    {
+        $training = $this->training(TrainingStatus::IN_QUEUE);
+        VatssaTrainingMeta::for($training)->forceFill(['enrolled' => true, 'attempts_reset' => true, 'moodle_sync_state' => 'ok'])->save();
+        $calls = [];
+        $this->fakeMoodle(fn () => [$this->moodleAttempt(1, false)], $calls);
+
+        app(VatssaTheoryFlow::class)->syncNow($training->fresh());
+        $this->assertContains('enrol_manual_enrol_users', $calls);
+        $this->assertSame(1, VatssaTheoryResult::count(), 'It reads the attempts.');
+
+        Queue::fake();
+        $this->actingAs($this->staff('admin'))->post(route('vatssa.training.moodle-link', $training->id), ['moodle_user_id' => 77])->assertSessionHasNoErrors();
+        $this->assertFalse((bool) VatssaTrainingMeta::find($training->id)->enrolled);
+        Queue::assertPushed(VatssaTheoryJob::class, fn ($job) => $job->action === 'sync' && $job->id === $training->id);
+    }
+
+    #[Test]
+    public function a_moodle_login_never_tells_an_active_student_they_are_waiting(): void
+    {
+        config(['vatssa.theory_automation' => true]);
+        [$training] = $this->active();
+        $this->fakeMoodle(fn () => []);
+        app(VatssaTheoryFlow::class)->moodleLogin($training->user_id);
+        Notification::assertNotSentTo($training->user, VatssaTemplatedNotification::class);
     }
 }

@@ -6,7 +6,7 @@
         @can('close', $training)
             <a href="{{ route('training.action.close', $training->id) }}" onclick="return confirm('Are you sure you want to close your training?')" class="btn btn-danger"><i class="fas fa-xmark"></i> Close my training</a>
         @endcan
-        @include('vatssa.training.theory-button') {{-- VATSSA --}}
+        @include('vatssa.training.training-dialogs') {{-- VATSSA --}}
         @can('togglePreTrainingCompleted', $training)
             @if($training->pre_training_completed)
                 <a href="{{ route('training.action.pretraining', $training->id) }}" onclick="return confirm('Are you sure you want to mark this pre-training as not completed?')" class="btn btn-primary"><i class="fas fa-xmark"></i> Mark pre-training as not completed</a>
@@ -237,6 +237,8 @@
 
     <div class="col-xl-4 col-md-6 col-sm-12 mb-12">
 
+        @include('vatssa.training.theory-panel') {{-- VATSSA: theory, attempts, emails, Moodle sync --}}
+
         <div class="card shadow mb-4">
             <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
                 <h6 class="m-0 fw-bold text-white">
@@ -276,7 +278,7 @@
                                         <i class="fas fa-list-check"></i>
                                     @elseif($activity->type == "COMMENT")
                                         <i class="fas fa-comment"></i>
-                                    @elseif($activity->type == 'PRETRAINING' || $activity->type == 'THEORY')
+                                    @elseif($activity->type == 'PRETRAINING' || $activity->type == 'THEORY' || str_starts_with($activity->type, 'VATSSA_'))
                                         <i class="fas fa-graduation-cap"></i>
                                     @endif
 
@@ -368,6 +370,8 @@
                                                 Not completed
                                             @endif
                                         </span>
+                                    @elseif(str_starts_with($activity->type, 'VATSSA_')) {{-- VATSSA: theory stage lines --}}
+                                        {{ $activity->comment }}
                                     @endif
 
                                 </p>
@@ -390,7 +394,7 @@
             </div>
         </div>
 
-        @if($soloEndorsementSummary)
+        @if($soloEndorsementSummary && ! ($vt->on && $vt->inTheory)) {{-- VATSSA: no solo while on theory --}}
             <div class="card shadow mb-4">
                 <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
                     <h6 class="m-0 fw-bold text-white">
@@ -493,6 +497,7 @@
 
     <div class="col-xl-5 col-md-6 col-sm-12 mb-12">
 
+        @unless($vt->on && $vt->inTheory) {{-- VATSSA: no reports while on theory --}}
         <div class="card shadow mb-4 ">
             <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
 
@@ -568,6 +573,7 @@
 
             </div>
         </div>
+        @endunless {{-- VATSSA --}}
 
         <div class="card shadow mb-4">
             <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">

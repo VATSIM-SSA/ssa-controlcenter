@@ -209,6 +209,9 @@
             </div>
 
             <div class="col-xl-4 col-lg-12 col-md-12">
+                @if(\App\Services\VatssaTheoryStage::on()) {{-- VATSSA: theory exams and Moodle replace upstream's Division Exams card --}}
+                    @include('vatssa.user.theory-card')
+                    @include('vatssa.user.moodle-card')
                 @else
                 <div class="card shadow mb-4">
                     <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">

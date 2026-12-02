@@ -18,7 +18,17 @@ use Illuminate\Support\Facades\Route;
 | the authenticated group in routes/web.php: web, auth, activity, suspended.
 */
 
+// The hand-set theory mark, until the theory stage is on.
+Route::post('/training/{training}/action/theory', [VatssaTheoryController::class, 'mark'])->name('training.action.theory');
+
 // Theory stage. Rights in VatssaTheoryStage::gates() and config/roles.php.
+Route::prefix('training/{training}/vatssa')->name('vatssa.training.')->group(function () {
+    Route::post('/theory', [VatssaTheoryController::class, 'state'])->name('theory');
+    Route::post('/attempts', [VatssaTheoryController::class, 'grantAttempts'])->name('attempts');
+    Route::post('/requirement', [VatssaTheoryController::class, 'requirementOverride'])->name('requirement');
+    Route::post('/moodle-link', [VatssaTheoryController::class, 'linkMoodle'])->name('moodle-link');
+    Route::post('/moodle-retry', [VatssaTheoryController::class, 'retry'])->name('moodle-retry');
+});
 Route::prefix('admin/vatssa')->name('vatssa.admin.')->controller(VatssaTheoryAdminController::class)->group(function () {
     Route::get('/theory-exams', 'exams')->name('theory-exams');
     Route::post('/theory-exams', 'saveExam')->name('theory-exams.save');

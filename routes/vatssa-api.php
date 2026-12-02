@@ -37,6 +37,13 @@ Route::middleware([VatssaDiscordBotToken::class, 'throttle:3000,1,vatssa-discord
         ->whereNumber('alert')->name('api.vatssa.staff-alerts.result');
 });
 
+// The local_vatssa Moodle plugin: first login and exam attempts. Its own token
+// (VATSSA_MOODLE_PUSH_TOKEN); Caddy refuses the path from outside.
+Route::middleware([VatssaMoodleToken::class, 'throttle:600,1,vatssa-moodle'])->group(function () {
+    Route::post('/vatssa/moodle/login', [VatssaMoodlePushController::class, 'login'])->name('api.vatssa.moodle.login');
+    Route::post('/vatssa/moodle/attempt', [VatssaMoodlePushController::class, 'attempt'])->name('api.vatssa.moodle.attempt');
+});
+
 // Groups for any CC API key (read-only is enough), like upstream's /api/users.
 Route::middleware(['throttle:600,1,vatssa-api', 'api-token'])->group(function () {
     Route::get('/vatssa/groups', [VatssaGroupController::class, 'apiIndex'])->name('api.vatssa.groups.index');
