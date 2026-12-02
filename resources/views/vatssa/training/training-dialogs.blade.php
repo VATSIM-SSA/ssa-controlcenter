@@ -64,5 +64,18 @@
         <div class="form-text">In Moodle, open the user's profile: the id is in the address bar.</div>
     </x-vatssa.action-modal>
 
+    {{-- With the stage on, the staff bar's Move in the waiting list replaces this. --}}
+    @if(! $vt->on && $vt->can->queue)
+        <x-vatssa.action-modal id="vtQueue" icon="fa-calendar-day" title="Change the queue date" submit="Change the date" :action="route('vatssa.training.queue-date', $training->id)"
+            description="The waiting list is ordered by this date. The old date is kept, so it can be put back.">
+            <input type="hidden" name="mode" value="date">
+            <div class="current mb-3">Now: <strong>{{ $vt->meta->queue_date?->toEuropeanDate() ?? 'not on the waiting list yet' }}</strong></div>
+            <label class="form-label fw-semibold" for="vtQueueDate">New date</label>
+            <input type="date" class="form-control mb-3" id="vtQueueDate" name="date" value="{{ $vt->meta->queue_date?->format('Y-m-d') }}" required>
+            <label class="form-label fw-semibold" for="vtQueueReason">Reason</label>
+            <textarea class="form-control" id="vtQueueReason" name="reason" rows="2" maxlength="500" required placeholder="For example: reopened after a staff mistake"></textarea>
+            @include('vatssa.training._queue-history')
+        </x-vatssa.action-modal>
+    @endif
 @endif
 

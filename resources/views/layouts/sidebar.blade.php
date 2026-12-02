@@ -66,7 +66,10 @@
             @can('fir.management.reports.view')
 
                 {{-- Nav Item - Pages Collapse Menu --}}
-                <x-sidebar.section icon="fa-flag" title="Requests" :active="Route::is('requests') || Route::is('requests.history')" id="collapseReq">
+                <x-sidebar.section icon="fa-flag" title="Requests" :active="Route::is('requests') || Route::is('requests.history') || Route::is('vatssa.theory.list')" id="collapseReq">
+                    @can('vatssaTheoryList') {{-- VATSSA --}}
+                        <x-sidebar.item :href="route('vatssa.theory.list')" title="Theory" collapse />
+                    @endcan
                     <x-sidebar.item :href="route('requests')" title="Open Requests" collapse />
                     <x-sidebar.item :href="route('requests.history')" title="Closed Requests" collapse />
                 </x-sidebar.section>

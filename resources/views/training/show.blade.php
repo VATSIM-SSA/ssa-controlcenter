@@ -41,8 +41,11 @@
     <i class="fa fa-link"></i>&nbsp;<a id="otl-link" href=""></a>&nbsp;<button type="button" id="otl-link-copy-btn" class="btn btn-sm"><i class="fas fa-copy"></i></button>
 </div>
 
+@if($vt->barShown) @include('vatssa.training.staff-actions') @endif {{-- VATSSA: one staff bar; $vt comes from the training.show composer --}}
+
 <div class="row">
-    <div class="col-xl-3 col-md-12 col-sm-12 mb-12">
+    <div class="{{ $vt->barShown ? 'd-none' : 'col-xl-3 col-md-12 col-sm-12 mb-12' }}"> {{-- VATSSA: empty when the staff bar shows --}}
+        @unless($vt->barShown) {{-- VATSSA: the staff bar header replaces the details card --}}
         <div class="card shadow mb-2">
             <div class="card-header bg-primary py-3 d-flex flex-row column-gap-3 pe-0">
                 <h6 class="m-0 fw-bold text-white flex-grow-1">
@@ -142,6 +145,7 @@
                     </dd>
                 </dl>
 
+                @unless(\App\Services\VatssaTheoryStage::on()) {{-- VATSSA: in the staff bar while the stage is on --}}
                 <div class="btn-group" role="group" aria-label="Training actions">
                     @can('edit', [\App\Models\Training::class, $training])
                         <a href="{{ route('training.edit', $training->id) }}" class="btn btn-outline-primary btn-icon"><i class="fas fa-pencil"></i>&nbsp;Edit training</a>
@@ -167,9 +171,12 @@
                         @endcan
                     @endif
                 </div>
+                @endunless {{-- VATSSA --}}
             </div>
         </div>
+        @endunless {{-- VATSSA: details card --}}
 
+        @if(! \App\Services\VatssaTheoryStage::on()) {{-- VATSSA: replaced by the staff bar while the stage is on --}}
         @can('update', $training)
             <div class="card shadow mb-4">
 
@@ -232,10 +239,11 @@
                 </div>
             </div>
         @endcan
+        @endif {{-- VATSSA --}}
 
     </div>
 
-    <div class="col-xl-4 col-md-6 col-sm-12 mb-12">
+    <div class="{{ $vt->barShown ? 'col-xl-7' : 'col-xl-4' }} col-md-6 col-sm-12 mb-12"> {{-- VATSSA --}}
 
         @include('vatssa.training.theory-panel') {{-- VATSSA: theory, attempts, emails, Moodle sync --}}
 

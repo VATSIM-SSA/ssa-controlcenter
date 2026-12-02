@@ -213,6 +213,8 @@ class VatssaTheoryStage
     private static function gates(): void
     {
         Gate::define('vatssaOverride', fn (User $user, Training $training) => $user->hasPermission('training.override'));
+        Gate::define('vatssaQueueDate', fn (User $user, Training $training) => $user->hasPermission('training.queue.manage'));
+        Gate::define('vatssaTheoryList', fn (User $user) => $user->hasPermission('training.theory.manage'));
 
         Gate::before(function (User $user, string $ability, array $arguments) {
             // Our timeline lines hold staff reasons and request messages: the same readers as upstream's
@@ -376,6 +378,13 @@ class VatssaTheoryStage
                 'can' => $can,
                 'barShown' => self::on() && ($can->update || $can->edit || $can->override),
             ]);
+        });
+
+        View::composer('training.index', function ($view) {
+            $open = $view->getData()['openTrainings'] ?? null;
+            if ($open !== null && self::on()) {
+                $view->with('openTrainings', VatssaTheoryListController::orderOpen(collect($open)));
+            }
         });
     }
 }

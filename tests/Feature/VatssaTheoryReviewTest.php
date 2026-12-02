@@ -315,6 +315,23 @@ class VatssaTheoryReviewTest extends TestCase
     }
 
     #[Test]
+    public function an_old_dialog_cannot_bring_back_the_old_mentor(): void
+    {
+        [$training, $old] = $this->active();
+        $opened = VatssaTheoryStage::pageState($training);
+        $new = $this->staff('mentor');
+        $training->mentors()->sync([$new->id => ['expire_at' => now()->addYear()]]);
+        $this->actingAs($this->staff('admin'));
+        $form = ['status' => TrainingStatus::AWAITING_EXAM->value, 'mentors' => [$old->id]];
+
+        $this->patch(route('training.update.details', $training->id), $form + ['vt_state' => $opened])->assertSessionHasErrors('status');
+        $this->assertSame([$new->id], $training->mentors()->pluck('users.id')->all());
+        $this->assertSame(TrainingStatus::ACTIVE_TRAINING, $training->fresh()->status);
+
+        $this->get(route('training.show', $training->id))->assertOk()->assertSee('name="vt_state" value="' . VatssaTheoryStage::pageState($training->fresh()) . '"', false);
+    }
+
+    #[Test]
     public function the_student_does_not_see_the_mentors_emails_or_moodle_errors(): void
     {
         [$training, $mentor] = $this->active();
@@ -324,6 +341,36 @@ class VatssaTheoryReviewTest extends TestCase
 
         $this->actingAs($training->user->fresh())->get(route('training.show', $training->id))->assertOk()->assertSee('MY-MAIL')->assertDontSee('PRIVATE-');
         $this->actingAs($this->staff('admin'))->get(route('training.show', $training->id))->assertOk()->assertSee('PRIVATE-MENTOR-MAIL')->assertSee('PRIVATE-HOST');
+    }
+
+    #[Test]
+    public function an_old_page_cannot_take_an_active_training_off_the_priority_list(): void
+    {
+        $training = $this->waiting();
+        DB::table('trainings')->where('id', $training->id)->update(['status' => TrainingStatus::ACTIVE_TRAINING->value]);
+        VatssaTrainingMeta::find($training->id)->forceFill(['mentor_lost_at' => now()->subDays(5)])->save();
+
+        $this->actingAs($this->staff('admin'))->post(route('vatssa.training.priority', $training->id), ['action' => 'remove'])->assertSessionHasErrors();
+        $this->assertNotNull(VatssaTrainingMeta::find($training->id)->mentor_lost_at);
+    }
+
+    #[Test]
+    public function queue_dates_change_only_within_one_waiting_list(): void
+    {
+        $this->actingAs($this->staff('admin'));
+        $inTheory = $this->training(TrainingStatus::IN_QUEUE);
+        $this->post(route('vatssa.training.queue-date', $inTheory->id), ['mode' => 'end', 'reason' => 'Old page'])->assertSessionHasErrors();
+        $this->assertNull(VatssaTrainingMeta::find($inTheory->id)?->queue_date);
+
+        $waiting = $this->waiting(10);
+        $before = VatssaTrainingMeta::find($waiting->id)->queue_date;
+        $otherList = $this->waiting();
+        $otherList->ratings()->sync([$this->s3->id]);
+        foreach ([$inTheory, $otherList] as $target) {
+            $this->post(route('vatssa.training.queue-date', $waiting->id), ['mode' => 'before', 'before' => $target->id, 'reason' => 'x-x'])->assertSessionHasErrors();
+        }
+        $this->post(route('vatssa.training.queue-date', $waiting->id), ['mode' => 'date', 'date' => now()->addWeek()->format('Y-m-d'), 'reason' => 'x-x'])->assertSessionHasErrors('date');
+        $this->assertTrue($before->equalTo(VatssaTrainingMeta::find($waiting->id)->queue_date));
     }
 
     #[Test]

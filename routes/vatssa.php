@@ -22,12 +22,15 @@ use Illuminate\Support\Facades\Route;
 Route::post('/training/{training}/action/theory', [VatssaTheoryController::class, 'mark'])->name('training.action.theory');
 
 // Theory stage. Rights in VatssaTheoryStage::gates() and config/roles.php.
+Route::get('/trainings/theory', [VatssaTheoryListController::class, 'index'])->name('vatssa.theory.list');
 Route::prefix('training/{training}/vatssa')->name('vatssa.training.')->group(function () {
     Route::post('/theory', [VatssaTheoryController::class, 'state'])->name('theory');
     Route::post('/attempts', [VatssaTheoryController::class, 'grantAttempts'])->name('attempts');
     Route::post('/requirement', [VatssaTheoryController::class, 'requirementOverride'])->name('requirement');
     Route::post('/moodle-link', [VatssaTheoryController::class, 'linkMoodle'])->name('moodle-link');
     Route::post('/moodle-retry', [VatssaTheoryController::class, 'retry'])->name('moodle-retry');
+    Route::post('/queue-date', [VatssaTheoryController::class, 'queueDate'])->name('queue-date');
+    Route::post('/priority', [VatssaTheoryController::class, 'priority'])->name('priority');
 });
 Route::get('/vatssa/training-options/{user}', [VatssaTheoryPagesController::class, 'trainingOptions'])->name('vatssa.training-options');
 Route::prefix('admin/vatssa')->name('vatssa.admin.')->controller(VatssaTheoryAdminController::class)->group(function () {

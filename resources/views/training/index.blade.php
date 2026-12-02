@@ -15,6 +15,9 @@
 
 @section('content')
 
+@if(\App\Services\VatssaTheoryStage::on()) {{-- VATSSA: Open requests by what needs doing, see vatssa.training.open-requests --}}
+    @include('vatssa.training.open-requests')
+@else
 <div class="row">
 
     <div class="col-xl-12 col-md-12 mb-12">
@@ -134,6 +137,7 @@
         </div>
     </div>
 </div>
+@endif {{-- VATSSA --}}
 @endsection
 
 @section('js')
