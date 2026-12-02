@@ -302,6 +302,19 @@ class VatssaTheoryReviewTest extends TestCase
     }
 
     #[Test]
+    public function a_coordinator_cannot_choose_an_impossible_type_or_remove_the_ratings(): void
+    {
+        $training = $this->waiting();
+        $training->user->forceFill(['rating' => 2])->save(); // S1: a Transfer would train S1, not S2
+        $this->actingAs($this->staff('pipeline-coordinator'));
+
+        $this->patch(route('training.update.request', $training->id), ['type' => 3, 'ratings' => [$this->s2->id]])->assertSessionHasErrors('type');
+        $this->assertSame(1, (int) $training->fresh()->type);
+        $this->patch(route('training.update.request', $training->id), ['type' => 1])->assertSessionHasErrors('ratings');
+        $this->assertSame(1, $training->ratings()->count());
+    }
+
+    #[Test]
     public function the_student_does_not_see_the_mentors_emails_or_moodle_errors(): void
     {
         [$training, $mentor] = $this->active();

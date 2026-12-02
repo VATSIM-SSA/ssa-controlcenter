@@ -29,6 +29,7 @@
                                 @endif
                             @endforeach
                         </select>
+                        @if(\App\Services\VatssaTheoryStage::on()) @include('vatssa.training.type-options', ['vtCid' => $training->user_id]) @endif {{-- VATSSA: only possible types --}}
                         @error('type')
                             <span class="text-danger">{{ $errors->first('type') }}</span>
                         @enderror

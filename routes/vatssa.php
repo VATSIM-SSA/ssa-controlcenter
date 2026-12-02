@@ -29,6 +29,7 @@ Route::prefix('training/{training}/vatssa')->name('vatssa.training.')->group(fun
     Route::post('/moodle-link', [VatssaTheoryController::class, 'linkMoodle'])->name('moodle-link');
     Route::post('/moodle-retry', [VatssaTheoryController::class, 'retry'])->name('moodle-retry');
 });
+Route::get('/vatssa/training-options/{user}', [VatssaTheoryPagesController::class, 'trainingOptions'])->name('vatssa.training-options');
 Route::prefix('admin/vatssa')->name('vatssa.admin.')->controller(VatssaTheoryAdminController::class)->group(function () {
     Route::get('/theory-exams', 'exams')->name('theory-exams');
     Route::post('/theory-exams', 'saveExam')->name('theory-exams.save');

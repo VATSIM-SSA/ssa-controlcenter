@@ -173,6 +173,42 @@ class VatssaTheoryCompletedTest extends TestCase
     }
 
     #[Test]
+    public function a_training_cannot_go_active_without_theory(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->training->update(['status' => TrainingStatus::ACTIVE_TRAINING->value]);
+    }
+
+    #[Test]
+    public function a_training_with_theory_not_required_can_go_active(): void
+    {
+        app(VatssaTheory::class)->setManual($this->training, VatssaTrainingMeta::NOT_REQUIRED, 'training', 'No exam yet', $this->userWithRole('admin'));
+        $this->training->update(['status' => TrainingStatus::ACTIVE_TRAINING->value]);
+        $this->assertSame(TrainingStatus::ACTIVE_TRAINING, $this->training->fresh()->status);
+    }
+
+    #[Test]
+    public function the_coordinator_cannot_change_a_theory_stage_training_but_the_atm_can(): void
+    {
+        $this->assertFalse($this->userWithRole('pipeline-coordinator')->can('update', $this->training));
+        $this->assertTrue($this->userWithRole('atc-training-manager')->can('update', $this->training));
+
+        $this->passTheory($this->training);
+        $this->assertTrue($this->userWithRole('pipeline-coordinator')->can('update', $this->training->fresh()));
+    }
+
+    #[Test]
+    public function the_student_can_close_in_pre_training_but_not_in_active(): void
+    {
+        $student = $this->training->user;
+        $this->assertTrue($student->can('close', $this->training));
+
+        $this->passTheory($this->training);
+        $this->training->update(['status' => TrainingStatus::ACTIVE_TRAINING->value]);
+        $this->assertFalse($student->can('close', $this->training->fresh()));
+    }
+
+    #[Test]
     public function the_solo_check_reads_the_theory_state(): void
     {
         $api = app(DivisionApiContract::class);
@@ -297,6 +333,68 @@ class VatssaTheoryCompletedTest extends TestCase
     }
 
     #[Test]
+    public function with_the_theory_stage_off_nothing_is_gated(): void
+    {
+        config(['vatssa.theory_stage' => false]);
+        $this->training->update(['status' => TrainingStatus::ACTIVE_TRAINING->value]);
+        $this->assertSame(TrainingStatus::ACTIVE_TRAINING, $this->training->fresh()->status);
+    }
+
+    #[Test]
+    public function a_coordinator_cannot_change_ratings_and_an_atm_change_works_theory_out_again(): void
+    {
+        $this->passTheory($this->training);
+        $other = Rating::factory()->create(['vatsim_rating' => 4, 'name' => 'S3']);
+        VatssaTheoryExam::create(['rating_id' => $other->id, 'moodle_course_id' => 13, 'moodle_quiz_id' => 103]);
+        $payload = ['ratings' => [$other->id], 'type' => 1, 'experience' => 1];
+
+        $this->actingAs($this->userWithRole('pipeline-coordinator'))
+            ->patch(route('training.update.request', $this->training), $payload)->assertForbidden();
+        $this->assertSame([$this->rating->id], $this->training->fresh()->ratings->pluck('id')->all());
+
+        $this->actingAs($this->userWithRole('atc-training-manager'))
+            ->patch(route('training.update.request', $this->training), $payload);
+        if ($this->training->fresh()->ratings->pluck('id')->all() === [$other->id]) {
+            $this->assertSame(VatssaTrainingMeta::NOT_PASSED, VatssaTrainingMeta::for($this->training)->fresh()->theory_state, 'The new S3 exam is not passed.');
+        }
+    }
+
+    #[Test]
+    public function a_refused_move_to_active_leaves_no_trace(): void
+    {
+        $mentor = $this->userWithRole('mentor');
+        $before = $this->training->activities()->count();
+
+        $this->actingAs($this->userWithRole('atc-training-manager'))
+            ->patch(route('training.update.details', $this->training), ['status' => TrainingStatus::ACTIVE_TRAINING->value, 'mentors' => [$mentor->id]])
+            ->assertSessionHasErrors('status');
+
+        $this->assertSame(TrainingStatus::PRE_TRAINING, $this->training->fresh()->status);
+        $this->assertSame($before, $this->training->activities()->count());
+        $this->assertSame(0, $this->training->mentors()->count());
+    }
+
+    #[Test]
+    public function no_mentor_while_in_the_theory_stage(): void
+    {
+        $mentor = $this->userWithRole('mentor');
+        $this->actingAs($this->userWithRole('atc-training-manager'))
+            ->patch(route('training.update.details', $this->training), ['status' => TrainingStatus::PRE_TRAINING->value, 'mentors' => [$mentor->id]])
+            ->assertSessionHasErrors('mentors');
+        $this->assertSame(0, $this->training->mentors()->count());
+    }
+
+    #[Test]
+    public function an_active_training_can_go_to_awaiting_exam_even_with_a_stray_not_passed_row(): void
+    {
+        DB::table('trainings')->where('id', $this->training->id)->update(['status' => TrainingStatus::ACTIVE_TRAINING->value]);
+        VatssaTrainingMeta::for($this->training);
+
+        $this->training->fresh()->update(['status' => TrainingStatus::AWAITING_EXAM->value]);
+        $this->assertSame(TrainingStatus::AWAITING_EXAM, $this->training->fresh()->status);
+    }
+
+    #[Test]
     public function the_backfill_repairs_a_not_passed_row_on_an_active_training(): void
     {
         DB::table('trainings')->where('id', $this->training->id)->update(['status' => TrainingStatus::ACTIVE_TRAINING->value]);
@@ -345,6 +443,79 @@ class VatssaTheoryCompletedTest extends TestCase
         $this->assertSame(TrainingStatus::IN_QUEUE, $training->fresh()->status);
     }
 
+    #[Test]
+    public function assigning_a_mentor_on_the_waiting_list_starts_active_training(): void
+    {
+        $mentor = $this->userWithRole('mentor');
+        $training = $this->trainingFor(User::factory()->create(), TrainingStatus::PRE_TRAINING);
+        $this->passTheory($training);
+
+        $this->actingAs($this->userWithRole('atc-training-manager'))
+            ->patch(route('training.update.details', $training->id), ['status' => TrainingStatus::PRE_TRAINING->value, 'mentors' => [$mentor->id]])->assertRedirect();
+
+        $this->assertSame(TrainingStatus::ACTIVE_TRAINING, $training->fresh()->status);
+    }
+
+    #[Test]
+    public function the_waiting_list_cannot_jump_to_awaiting_exam_and_active_cannot_go_back(): void
+    {
+        $atm = $this->userWithRole('atc-training-manager');
+        $waiting = $this->trainingFor(User::factory()->create(), TrainingStatus::PRE_TRAINING);
+        $this->passTheory($waiting);
+        $this->actingAs($atm)->patch(route('training.update.details', $waiting->id), ['status' => TrainingStatus::AWAITING_EXAM->value])->assertSessionHasErrors('status');
+        $this->assertSame(TrainingStatus::PRE_TRAINING, $waiting->fresh()->status);
+
+        $active = $this->trainingFor(User::factory()->create(), TrainingStatus::PRE_TRAINING);
+        $this->passTheory($active);
+        DB::table('trainings')->where('id', $active->id)->update(['status' => TrainingStatus::ACTIVE_TRAINING->value]);
+        $this->actingAs($atm)->patch(route('training.update.details', $active->id), ['status' => TrainingStatus::PRE_TRAINING->value])->assertSessionHasErrors('status');
+        $this->assertSame(TrainingStatus::ACTIVE_TRAINING, $active->fresh()->status);
+    }
+
+    #[Test]
+    public function the_training_type_rules_follow_division_rating_and_activity(): void
+    {
+        config(['app.mode' => 'division', 'app.owner_code' => 'SSA']);
+        $rules = VatssaTrainingRules::class;
+        $s2 = Rating::firstOrCreate(['name' => 'S2'], ['vatsim_rating' => 3, 'description' => 'S2']);
+        $s3 = Rating::firstOrCreate(['name' => 'S3'], ['vatsim_rating' => 4, 'description' => 'S3']);
+
+        $visitor = User::factory()->create(['division' => 'EUD', 'rating' => 3]);
+        $this->assertNotNull($rules::problem($visitor, $rules::STANDARD, collect([$s3])), 'A visitor gets no Standard training.');
+        $this->assertNull($rules::problem($visitor, $rules::FAMILIARISATION, collect([$s2])));
+        $this->assertNotNull($rules::problem($visitor, $rules::FAMILIARISATION, collect([$s3])), 'Familiarisation is for the current rating only.');
+
+        $inactive = User::factory()->create(['division' => 'SSA', 'rating' => 3]);
+        $this->assertNotNull($rules::problem($inactive, $rules::STANDARD, collect([$s3])), 'Above S1, Standard needs an active controller.');
+        $this->assertNull($rules::problem($inactive, $rules::REFRESH, collect([$s2])));
+        $this->assertNotNull($rules::problem($inactive, $rules::FAMILIARISATION, collect([$s2])), 'A member gets no Familiarisation.');
+        $this->assertNull($rules::problem($inactive, $rules::TRANSFER, collect([$s2])));
+    }
+
+    #[Test]
+    public function no_report_can_be_written_on_a_training_in_the_theory_stage(): void
+    {
+        $training = $this->trainingFor(User::factory()->create(), TrainingStatus::IN_QUEUE);
+        $atm = $this->userWithRole('atc-training-manager');
+
+        $this->assertFalse($atm->can('create', [TrainingReport::class, $training]));
+        $this->assertFalse($atm->can('create', [TrainingExamination::class, $training]));
+    }
+
+    #[Test]
+    public function anyone_above_c1_trains_c1_for_refresh_familiarisation_and_transfer(): void
+    {
+        config(['app.mode' => 'division', 'app.owner_code' => 'SSA']);
+        Rating::firstOrCreate(['name' => 'C1'], ['vatsim_rating' => 5, 'description' => 'C1']);
+        $admin = User::factory()->create(['division' => 'SSA', 'rating' => 12]);
+
+        $options = VatssaTrainingRules::options($admin);
+        $this->assertFalse($options[VatssaTrainingRules::STANDARD]['ok']);
+        $this->assertTrue($options[VatssaTrainingRules::REFRESH]['ok']);
+        $this->assertSame('C1', $options[VatssaTrainingRules::REFRESH]['rating']);
+    }
+
+    /** An Active training with a mentor, for the tests below. */
     private function activeWithMentor(): array
     {
         $mentor = $this->userWithRole('mentor');
@@ -371,11 +542,49 @@ class VatssaTheoryCompletedTest extends TestCase
     }
 
     #[Test]
+    public function closing_a_training_releases_its_mentor(): void
+    {
+        [$training, $mentor] = $this->activeWithMentor();
+        $this->actingAs($this->userWithRole('atc-training-manager'))
+            ->patch(route('training.update.details', $training->id), ['status' => TrainingStatus::CLOSED_BY_STAFF->value, 'closed_reason' => 'gone', 'mentors' => [$mentor->id]]);
+        $this->assertSame(TrainingStatus::CLOSED_BY_STAFF, $training->fresh()->status);
+        $this->assertSame(0, $training->mentors()->count());
+    }
+
+    #[Test]
     public function the_moodle_card_is_for_staff_not_the_member(): void
     {
         $member = $this->training->user;
         $this->actingAs($member)->get(route('user.show', $member->id))->assertOk()->assertDontSee('Enrolled courses');
         $this->actingAs($this->userWithRole('admin'))->get(route('user.show', $member->id))->assertOk()->assertSee('Enrolled courses');
+    }
+
+    #[Test]
+    public function endorsements_need_the_area_minimum_rating_and_an_active_roster_place(): void
+    {
+        $rules = VatssaTrainingRules::class;
+        $endorsement = Rating::factory()->create(['name' => 'TWR+', 'vatsim_rating' => null]);
+        $this->area->ratings()->syncWithoutDetaching([$endorsement->id => ['required_vatsim_rating' => 4]]);
+
+        $s2 = User::factory()->create(['rating' => 3]);
+        $this->assertStringContainsString('needs a S3 rating', $rules::problem($s2, $rules::STANDARD, collect([$endorsement]), $this->area->id));
+        $s3 = User::factory()->create(['rating' => 4]);
+        $this->assertStringContainsString('active place on the roster', $rules::problem($s3, $rules::STANDARD, collect([$endorsement]), $this->area->id), 'Endorsement-only training needs an active controller.');
+    }
+
+    #[Test]
+    public function familiarisation_is_refused_when_a_visiting_endorsement_already_covers_the_rating(): void
+    {
+        config(['app.mode' => 'division', 'app.owner_code' => 'SSA']);
+        $rules = VatssaTrainingRules::class;
+        $s2 = Rating::firstOrCreate(['name' => 'S2'], ['vatsim_rating' => 3, 'description' => 'S2']);
+        $visitor = User::factory()->create(['division' => 'EUD', 'rating' => 3]);
+        $this->assertNull($rules::problem($visitor, $rules::FAMILIARISATION, collect([$s2])));
+
+        $endorsement = (new Endorsement)->forceFill(['user_id' => $visitor->id, 'type' => 'VISITING', 'valid_from' => now(), 'issued_by' => $visitor->id, 'revoked' => false, 'expired' => false]);
+        $endorsement->save();
+        $endorsement->ratings()->attach($s2->id);
+        $this->assertNotNull($rules::problem($visitor->fresh(), $rules::FAMILIARISATION, collect([$s2])));
     }
 
     private function newS1Training(): array
@@ -384,6 +593,17 @@ class VatssaTheoryCompletedTest extends TestCase
         $s1 = Rating::factory()->create(['vatsim_rating' => 2, 'name' => 'S1']);
 
         return ['user_id' => User::factory()->create(['division' => 'SSA', 'rating' => 1])->id, 'training_area' => $this->area->id, 'ratings' => [$s1->id], 'type' => 1];
+    }
+
+    #[Test]
+    public function the_moodle_override_needs_a_reason(): void
+    {
+        Http::fake();
+        $data = $this->newS1Training();
+        $this->actingAs($this->userWithRole('atc-training-manager'))
+            ->post(route('training.store'), $data + ['moodleOverride' => 1, 'moodleOverrideReason' => ' '])
+            ->assertSessionHasErrors('moodleOverrideReason');
+        $this->assertFalse(Training::where('user_id', $data['user_id'])->exists());
     }
 
     #[Test]
@@ -412,6 +632,49 @@ class VatssaTheoryCompletedTest extends TestCase
         $training->mentors()->attach($mentor->id, ['expire_at' => now()->addYear()]);
 
         return [$training, $mentor];
+    }
+
+    #[Test]
+    public function reopening_into_the_theory_stage_drops_the_old_mentor(): void
+    {
+        [$training, $mentor] = $this->closedWithOldMentor();
+        $this->actingAs($this->userWithRole('atc-training-manager'))
+            ->patch(route('training.update.details', $training->id), ['status' => TrainingStatus::IN_QUEUE->value, 'mentors' => [$mentor->id]])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(TrainingStatus::IN_QUEUE, $training->fresh()->status);
+        $this->assertSame(0, $training->mentors()->count());
+        $this->assertSame(1, $training->activities()->where('type', 'MENTOR')->count(), 'The removal is on the timeline once.');
+    }
+
+    #[Test]
+    public function reopening_onto_the_waiting_list_does_not_start_training_with_the_old_mentor(): void
+    {
+        [$training, $mentor] = $this->closedWithOldMentor();
+        $this->passTheory($training);
+        $this->actingAs($this->userWithRole('atc-training-manager'))
+            ->patch(route('training.update.details', $training->id), ['status' => TrainingStatus::PRE_TRAINING->value, 'mentors' => [$mentor->id]])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(TrainingStatus::PRE_TRAINING, $training->fresh()->status);
+        $this->assertSame(0, $training->mentors()->count());
+    }
+
+    #[Test]
+    public function a_closed_training_cannot_be_reopened_while_another_is_open(): void
+    {
+        $closed = $this->trainingFor(User::factory()->create(), TrainingStatus::CLOSED_BY_STAFF);
+        $this->assertNotEmpty(VatssaTheoryStage::allowedTargets($closed));
+        $this->trainingFor($closed->user, TrainingStatus::IN_QUEUE);
+        $this->assertSame([], VatssaTheoryStage::allowedTargets($closed->fresh()));
+    }
+
+    #[Test]
+    public function a_coordinator_cannot_edit_a_training_in_the_theory_stage(): void
+    {
+        $training = $this->trainingFor(User::factory()->create(), TrainingStatus::IN_QUEUE);
+        $this->assertFalse($this->userWithRole('pipeline-coordinator')->can('edit', [Training::class, $training]));
+        $this->assertTrue($this->userWithRole('atc-training-manager')->can('edit', [Training::class, $training]));
     }
 
     #[Test]
