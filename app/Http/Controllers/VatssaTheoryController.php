@@ -78,6 +78,13 @@ class VatssaTheoryController extends Controller
     public function state(Request $request, Training $training): RedirectResponse
     {
         $this->authorize('vatssaOverride', $training);
+
+        // One at a time per training, so a double click cannot send its emails twice.
+        return VatssaTheoryStage::oneAtATime($training->id, fn () => $this->stateNow($request, $training->fresh()));
+    }
+
+    private function stateNow(Request $request, Training $training): RedirectResponse
+    {
         if (! VatssaTheoryStage::on()) {
             return back()->withErrors('The theory stage is off. Nothing was changed.');
         }
@@ -198,6 +205,13 @@ class VatssaTheoryController extends Controller
     public function queueDate(Request $request, Training $training): RedirectResponse
     {
         $this->authorize('vatssaQueueDate', $training);
+
+        // One at a time per training, so a double click cannot send its emails twice.
+        return VatssaTheoryStage::oneAtATime($training->id, fn () => $this->queueDateNow($request, $training->fresh()));
+    }
+
+    private function queueDateNow(Request $request, Training $training): RedirectResponse
+    {
         $data = $request->validate([
             'mode' => 'nullable|in:before,end,date',
             'before' => 'required_if:mode,before|nullable|integer|exists:trainings,id',
@@ -236,6 +250,13 @@ class VatssaTheoryController extends Controller
     public function mentorLost(Request $request, Training $training): RedirectResponse
     {
         $this->authorize('update', $training);
+
+        // One at a time per training, so a double click cannot send its emails twice.
+        return VatssaTheoryStage::oneAtATime($training->id, fn () => $this->mentorLostNow($request, $training->fresh()));
+    }
+
+    private function mentorLostNow(Request $request, Training $training): RedirectResponse
+    {
         $data = $request->validate([
             'mentors' => 'required|array|min:1',
             'mentors.*' => 'integer',
@@ -307,6 +328,13 @@ class VatssaTheoryController extends Controller
     public function priority(Request $request, Training $training): RedirectResponse
     {
         $this->authorize('vatssaQueueDate', $training);
+
+        // One at a time per training, so a double click cannot send its emails twice.
+        return VatssaTheoryStage::oneAtATime($training->id, fn () => $this->priorityNow($request, $training->fresh()));
+    }
+
+    private function priorityNow(Request $request, Training $training): RedirectResponse
+    {
         $data = $request->validate(['action' => 'required|in:add,remove', 'reason' => 'required_if:action,add|nullable|string|min:3|max:300']);
         if ($data['action'] === 'add') {
             if ($training->status !== TrainingStatus::PRE_TRAINING) {

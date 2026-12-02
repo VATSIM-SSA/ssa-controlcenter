@@ -73,6 +73,9 @@ class VatssaEnrolment
                 foreach ($exams as $exam) {
                     if (! $this->theory->hasPassed($training->user_id, $exam->rating_id)) {
                         $info = $this->moodle->examAttempts((int) $exam->moodle_quiz_id, $moodleUserId);
+                        if ((int) $info['attempts_allowed'] === 0) {
+                            continue; // unlimited in Moodle: a limit would only take attempts away
+                        }
                         $this->moodle->setUserAttempts((int) $exam->moodle_quiz_id, $moodleUserId,
                             $info['attempts_used'] + (int) config('vatssa.moodle.attempts_per_training', 3));
                     }

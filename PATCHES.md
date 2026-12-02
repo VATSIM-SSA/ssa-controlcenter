@@ -168,7 +168,8 @@ are the only upstream edits, each marked `VATSSA`:
   accepts the Discord override from `training.override` and hands it to
   `VatssaTheoryStage::$pendingDiscordOverride`.
 - `UpdateMemberDetails.php`: with the stage on, it no longer detaches mentors before closing a
-  leaver's training: closing it releases and emails them (30 Nov).
+  leaver's training: closing it releases and emails them (30 Nov). The close reason is set before
+  the status, so that email carries it (2 Dec).
 - `training/apply.blade.php` and `training/create.blade.php`: with the stage on, the tick box becomes
   `@include('vatssa.training.apply-requirements')` and
   `@include('vatssa.training.create-discord-override')`; the Vue `requirementsAcknowledged`

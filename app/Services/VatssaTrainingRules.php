@@ -193,11 +193,17 @@ class VatssaTrainingRules
         }
 
         $hours = Cache::remember('vatssa-vatsim-hours-' . $user->id, 3600, function () use ($user) {
+            // VATSIM's limit is shared by the whole server: while it has asked CC to wait, do not call.
+            $facts = app(VatssaVatsimFacts::class);
+            if ($facts->held()) {
+                return null;
+            }
             try {
                 $response = Http::timeout(8)->get('https://api.vatsim.net/v2/members/' . $user->id . '/stats');
             } catch (\Throwable) {
                 return null;
             }
+            $facts->noteWait($response);
             if ($response->status() === 404) {
                 return [];
             }

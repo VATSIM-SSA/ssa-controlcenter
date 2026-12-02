@@ -178,6 +178,7 @@ class VatssaServiceProvider extends ServiceProvider
             if ($user->wasChanged('email') && $user->email === VatssaDiscordSyncController::PSEUDONYMISED_EMAIL) {
                 VatssaDiscordSyncController::forgetUser($user->id);
                 VatssaGroup::forgetUser($user->id);
+                VatssaTheoryStage::forgetMember($user->id, deleted: false);
             } elseif ($user->wasChanged(['rating', 'division'])) {
                 VatssaVatsimFacts::fromUser($user);
                 VatssaDiscordSyncController::queueAuto($user->id);
@@ -186,6 +187,7 @@ class VatssaServiceProvider extends ServiceProvider
         User::deleted(function (User $user) {
             VatssaDiscordSyncController::forgetUser($user->id);
             VatssaGroup::forgetUser($user->id);
+            VatssaTheoryStage::forgetMember($user->id, deleted: true);
         });
     }
 

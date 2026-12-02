@@ -372,7 +372,7 @@ Pause, Check activity, status buttons and mentor changes use upstream's "update 
 | `vatssa:interest-watch` | hourly | Reminders and closures for interest checks on trainings in progress |
 | `vatssa:pause-resume` | 00:05 | End pauses. Without a mentor, the training joins the priority list, dated the day its leave ended |
 | `vatssa:wait-estimates` | 03:00 | Average wait for the apply page and My training |
-| `vatssa:theory-backfill` | once, by hand, before the stage is on | Bring existing trainings in without emailing. Stops if a Pre-training student has a mentor but no theory mark, until `--with-mentors=past` (theory counts as done, the mentor stays) or `--with-mentors=theory` (the Theory stage removes the mentor) |
+| `vatssa:theory-backfill` | once, by hand, before the stage is on (refused once it is on; a dry run works any time) | Bring existing open trainings in without emailing (Daniël, 2 Dec). In queue or Pre-training with no theory (no old tick, no passed exam): In queue, and any mentor is taken off. With theory: Pre-training, queue date the later of applying and the theory (its first pass or its tick); one with a mentor goes to Active training. On the waiting list and had a mentor before: priority list. Active or Awaiting exam: theory done (Passed, or Overridden if nothing shows it), and on the priority list if it has no mentor and is not paused |
 
 A queue worker must run in production.
 
@@ -439,7 +439,7 @@ Both run in a local test Moodle (section 17), but not yet on staging or producti
 1. Check `.env` has `APP_MODE=division` and `APP_OWNER_CODE=SSA`.
 2. Run the migrations, including the two theory-stage migrations. They create new tables only.
 3. Check a queue worker runs (`QUEUE_CONNECTION` is not `sync`) and the scheduler runs every minute.
-4. Run `vatssa:theory-backfill --dry-run`. If it lists Pre-training students with a mentor, choose a `--with-mentors` option (section 14). Run the backfill once, then set `VATSSA_THEORY_STAGE=true`.
+4. Run `vatssa:theory-backfill --dry-run` and read its table: where each training goes, its theory, its queue date, and any mentor taken off (section 14). Then run it for real, once, and set `VATSSA_THEORY_STAGE=true`.
 5. Check for open old tasks (the journal has the command) and close them.
 6. Approve the email texts.
 7. Turn on `VATSSA_THEORY_AUTOMATION` soon after the stage. With only the stage on, VATSSA's own emails are not sent, but dialogs such as Mentor lost still say people are emailed.

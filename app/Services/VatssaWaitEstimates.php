@@ -45,17 +45,20 @@ class VatssaWaitEstimates
             $samples[$row->area_id . ':' . $row->rating_id][] = $queued->diffInSeconds(Carbon::parse($assigned->created_at), true) / 86400;
         }
 
-        DB::table('vatssa_wait_estimates')->delete();
-        foreach ($samples as $key => $days) {
-            [$area, $rating] = explode(':', $key);
-            DB::table('vatssa_wait_estimates')->insert([
-                'area_id' => (int) $area,
-                'rating_id' => (int) $rating,
-                'avg_days' => round(array_sum($days) / count($days), 1),
-                'sample_size' => count($days),
-                'computed_at' => now(),
-            ]);
-        }
+        // In one go, so nobody reads an empty table halfway through.
+        DB::transaction(function () use ($samples) {
+            DB::table('vatssa_wait_estimates')->delete();
+            foreach ($samples as $key => $days) {
+                [$area, $rating] = explode(':', $key);
+                DB::table('vatssa_wait_estimates')->insert([
+                    'area_id' => (int) $area,
+                    'rating_id' => (int) $rating,
+                    'avg_days' => round(array_sum($days) / count($days), 1),
+                    'sample_size' => count($days),
+                    'computed_at' => now(),
+                ]);
+            }
+        });
 
         return count($samples);
     }

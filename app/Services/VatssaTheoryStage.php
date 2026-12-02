@@ -31,6 +31,7 @@ use Illuminate\Routing\Events\RouteMatched;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\View;
@@ -235,6 +236,41 @@ class VatssaTheoryStage
         return self::on() && (bool) config('vatssa.theory_automation');
     }
 
+    /**
+     * A member was pseudonymised ($deleted false) or permanently deleted. Pseudonymised: their
+     * Moodle link goes, and the email log keeps only subjects (no address, no text). Their trainings
+     * stay, closed, so the exam results and requests stay with them, under the pseudonym. Deleted:
+     * everything of theirs goes, including what belonged to their trainings (which the database
+     * has already removed). Never throws.
+     */
+    public static function forgetMember(int $cid, bool $deleted): void
+    {
+        try {
+            DB::table('vatssa_moodle_links')->where('user_id', $cid)->delete();
+            Cache::forget('vatssa-moodle-member-' . $cid);
+            if (! $deleted) {
+                DB::table('vatssa_email_log')->where('user_id', $cid)->update(['to_address' => 'removed', 'body' => null]);
+                // Emails to their mentors name them in the subject.
+                DB::table('vatssa_email_log')->where('user_id', '!=', $cid)
+                    ->whereIn('training_id', DB::table('trainings')->where('user_id', $cid)->select('id'))
+                    ->update(['subject' => 'Removed: about a pseudonymised member', 'body' => null]);
+
+                return;
+            }
+
+            DB::table('vatssa_email_log')->where('user_id', $cid)->delete();
+            DB::table('vatssa_theory_results')->where('user_id', $cid)->delete();
+            DB::table('vatssa_requests')->where('user_id', $cid)->delete();
+            DB::table('vatssa_staff_alerts')->where('message', 'like', '%(CID ' . $cid . ')%')->delete();
+            $gone = fn ($q) => $q->select('id')->from('trainings');
+            DB::table('vatssa_training_meta')->whereNotIn('training_id', $gone)->delete();
+            DB::table('vatssa_queue_date_history')->whereNotIn('training_id', $gone)->delete();
+            DB::table('vatssa_email_log')->whereNotNull('training_id')->whereNotIn('training_id', $gone)->delete();
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
     private static function gates(): void
     {
         Gate::define('vatssaOverride', fn (User $user, Training $training) => $user->hasPermission('training.override'));
@@ -359,10 +395,12 @@ class VatssaTheoryStage
             $old = $old instanceof TrainingStatus ? $old : TrainingStatus::from((int) $old);
             app(VatssaTheory::class)->detachMentorsIfInTheory($training, Auth::user());
 
-            // A closed training keeps no mentor and is on no list.
+            // A closed training keeps no mentor and is on no list. The mentor is told only when it closed
+            // early: a completed training is their own work, and needs no "you are released" email.
             if ($training->status->isClosed() && $training->mentors()->exists()) {
                 app(VatssaTheory::class)->removeMentors($training, $training->mentors()->get(), Auth::user(),
-                    'The training was closed' . ($training->closed_reason ? ': ' . $training->closed_reason : '') . '.');
+                    $training->status === TrainingStatus::COMPLETED ? null
+                        : 'The training was closed' . ($training->closed_reason ? ': ' . $training->closed_reason : '') . '.');
             }
 
             // Closing it any way completes a request to close it, and ends its pause: otherwise

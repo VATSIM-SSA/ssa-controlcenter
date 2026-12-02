@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Helpers\InterestStatus;
 use App\Helpers\TrainingStatus;
+use App\Http\Controllers\TrainingActivityController;
+use App\Http\Controllers\VatssaDiscordSyncController;
 use App\Jobs\VatssaTheoryJob;
 use App\Models\Area;
 use App\Models\Rating;
@@ -20,12 +22,17 @@ use App\Models\VatssaTrainingMeta;
 use App\Notifications\TrainingClosedNotification;
 use App\Notifications\VatssaTemplatedNotification;
 use App\Services\VatssaDiscordState;
+use App\Services\VatssaEnrolment;
 use App\Services\VatssaPause;
+use App\Services\VatssaPipelines;
 use App\Services\VatssaTheory;
 use App\Services\VatssaTheoryFlow;
 use App\Services\VatssaTheoryStage;
+use App\Services\VatssaTrainingRules;
+use App\Services\VatssaVatsimFacts;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -746,28 +753,216 @@ class VatssaTheoryReviewTest extends TestCase
     // Going live -----------------------------------------------------------------------------------
 
     #[Test]
-    public function the_backfill_stops_until_someone_decides_about_mentors_in_pre_training(): void
+    public function the_backfill_follows_the_go_live_rules(): void
     {
         config(['vatssa.theory_stage' => false]);
-        $training = $this->training(TrainingStatus::PRE_TRAINING);
-        $training->mentors()->attach($this->staff('mentor')->id, ['expire_at' => now()->addYear()]);
-        $early = $this->training(TrainingStatus::IN_QUEUE);
-        VatssaTrainingMeta::for($early)->forceFill(['discord_override_by' => 1])->save();
-        VatssaTrainingMeta::whereKey($training->id)->delete();
+        $mentor = $this->staff('mentor');
+        $pass = fn (Training $t, string $when) => VatssaTheoryResult::create(['user_id' => $t->user_id, 'rating_id' => $this->s2->id, 'passed' => true,
+            'finished_at' => Carbon::parse($when), 'source' => 'moodle', 'moodle_attempt_id' => random_int(1000, 999999), 'moodle_quiz_id' => 100]);
+
+        // Rule 1: Pre-training without theory goes to the Theory stage; a mentor it has is taken off.
+        $noTheory = $this->training(TrainingStatus::PRE_TRAINING);
+        $noTheoryMentor = $this->training(TrainingStatus::PRE_TRAINING);
+        $noTheoryMentor->mentors()->attach($mentor->id, ['expire_at' => now()->addYear()]);
+        // Rule 2: theory done (a pass, or the old tick) is the waiting list, by the later of application and theory.
+        $passed = $this->training(TrainingStatus::IN_QUEUE, null, ['created_at' => now()->subDays(60)]);
+        $pass($passed, now()->subDays(20)->toDateTimeString());
+        $ticked = $this->training(TrainingStatus::PRE_TRAINING, null, ['created_at' => now()->subDays(40), 'theory_completed' => true]);
+        $withMentor = $this->training(TrainingStatus::PRE_TRAINING, null, ['theory_completed' => true]);
+        $withMentor->mentors()->attach($mentor->id, ['expire_at' => now()->addYear()]);
+        // Rule 3: on the waiting list and had a mentor before.
+        $hadMentor = $this->training(TrainingStatus::PRE_TRAINING, null, ['theory_completed' => true]);
+        TrainingActivityController::create($hadMentor->id, 'MENTOR', $mentor->id, null);
+        TrainingActivityController::create($hadMentor->id, 'MENTOR', null, $mentor->id);
+        // Rules 4 and 5: in training without a mentor, and without any theory record.
+        $lost = $this->training(TrainingStatus::ACTIVE_TRAINING);
+        $exam = $this->training(TrainingStatus::AWAITING_EXAM);
+        $exam->mentors()->attach($mentor->id, ['expire_at' => now()->addYear()]);
+        VatssaTrainingMeta::query()->delete();
 
         $this->artisan('vatssa:theory-backfill --dry-run')->assertSuccessful();
-        $this->artisan('vatssa:theory-backfill')->assertFailed();
-        $this->artisan('vatssa:theory-backfill --with-mentors=maybe')->assertFailed();
-        $this->assertNull(VatssaTrainingMeta::find($training->id));
+        $this->assertSame(0, VatssaTrainingMeta::count(), 'The dry run changes nothing.');
+        $this->assertSame(1, $noTheoryMentor->mentors()->count());
 
-        $this->artisan('vatssa:theory-backfill --with-mentors=past')->assertSuccessful();
-        $this->assertTrue(VatssaTrainingMeta::find($training->id)->theoryDone());
-        $this->assertSame(VatssaTrainingMeta::BACKFILLED, VatssaTrainingMeta::find($early->id)->theory_state_reason, 'An earlier row is still enrolled silently.');
-        $this->assertSame(1, (int) VatssaTrainingMeta::find($early->id)->discord_override_by);
+        $this->artisan('vatssa:theory-backfill')->assertSuccessful();
+        $meta = fn (Training $t) => VatssaTrainingMeta::find($t->id);
 
+        $this->assertSame(TrainingStatus::IN_QUEUE, $noTheory->fresh()->status);
+        $this->assertSame(VatssaTrainingMeta::NOT_PASSED, $meta($noTheory)->theory_state);
+        $this->assertSame(VatssaTrainingMeta::BACKFILLED, $meta($noTheory)->theory_state_reason, 'Enrolled later without an email.');
+        $this->assertSame(TrainingStatus::IN_QUEUE, $noTheoryMentor->fresh()->status);
+        $this->assertSame(0, $noTheoryMentor->mentors()->count());
+
+        $this->assertSame(TrainingStatus::PRE_TRAINING, $passed->fresh()->status);
+        $this->assertSame(VatssaTrainingMeta::PASSED, $meta($passed)->theory_state);
+        $this->assertSame(now()->subDays(20)->toDateString(), $meta($passed)->queue_date->toDateString(), 'Theory after applying: the theory date.');
+        $this->assertSame(VatssaTrainingMeta::OVERRIDDEN, $meta($ticked)->theory_state);
+        $this->assertSame(now()->subDays(40)->toDateString(), $meta($ticked)->queue_date->toDateString(), 'A tick with no date counts from the application.');
+        $this->assertNull($meta($ticked)->mentor_lost_at);
+        $this->assertSame(TrainingStatus::ACTIVE_TRAINING, $withMentor->fresh()->status);
+        $this->assertSame(1, $withMentor->mentors()->count());
+
+        $this->assertNotNull($meta($hadMentor)->mentor_lost_at);
+        $this->assertTrue(VatssaPipelines::isPriority($hadMentor->fresh()));
+        $this->assertFalse(VatssaPipelines::waitingList('S2')->contains('id', $hadMentor->id));
+        $this->assertTrue(VatssaPipelines::waitingList('S2')->contains('id', $ticked->id));
+
+        $this->assertSame(VatssaTrainingMeta::OVERRIDDEN, $meta($lost)->theory_state);
+        $this->assertTrue(VatssaPipelines::isPriority($lost->fresh()));
+        $this->assertSame(VatssaTrainingMeta::OVERRIDDEN, $meta($exam)->theory_state);
+        $this->assertNull($meta($exam)->mentor_lost_at);
+
+        Notification::assertNothingSent();
+
+        // Once the stage is on it refuses, so it can never undo what happened since.
         config(['vatssa.theory_stage' => true]);
-        $this->artisan('vatssa:mentor-watch')->assertSuccessful();
-        $this->assertSame(1, $training->mentors()->count());
-        $this->assertSame(TrainingStatus::ACTIVE_TRAINING, $training->fresh()->status);
+        $this->artisan('vatssa:theory-backfill')->assertFailed();
+        $this->artisan('vatssa:theory-backfill --dry-run')->assertSuccessful();
+    }
+
+    #[Test]
+    public function the_backfill_keeps_an_earlier_row_and_its_overrides(): void
+    {
+        config(['vatssa.theory_stage' => false]);
+        $early = $this->training(TrainingStatus::IN_QUEUE);
+        VatssaTrainingMeta::for($early)->forceFill(['discord_override_by' => 1])->save();
+        $done = $this->training(TrainingStatus::IN_QUEUE);
+        VatssaTrainingMeta::for($done)->forceFill(['theory_state' => VatssaTrainingMeta::NOT_REQUIRED, 'theory_state_reason' => 'ATC instructor', 'queue_date' => now()->subDays(9)])->save();
+
+        $this->artisan('vatssa:theory-backfill')->assertSuccessful();
+        $this->artisan('vatssa:theory-backfill')->assertSuccessful();
+
+        $this->assertSame(VatssaTrainingMeta::BACKFILLED, VatssaTrainingMeta::find($early->id)->theory_state_reason);
+        $this->assertSame(1, (int) VatssaTrainingMeta::find($early->id)->discord_override_by);
+        $this->assertSame(VatssaTrainingMeta::NOT_REQUIRED, VatssaTrainingMeta::find($done->id)->theory_state);
+        $this->assertSame('ATC instructor', VatssaTrainingMeta::find($done->id)->theory_state_reason);
+        $this->assertSame(now()->subDays(9)->toDateString(), VatssaTrainingMeta::find($done->id)->queue_date->toDateString());
+        $this->assertSame(TrainingStatus::PRE_TRAINING, $done->fresh()->status);
+    }
+
+    // Review fixes, 2 December ---------------------------------------------------------------------
+
+    #[Test]
+    public function pseudonymising_a_member_strips_their_emails_and_moodle_link(): void
+    {
+        $training = $this->training(TrainingStatus::IN_QUEUE);
+        $student = $training->user;
+        $mentor = $this->staff('mentor');
+        VatssaEmailLog::create(['user_id' => $student->id, 'training_id' => $training->id, 'to_address' => 'real@example.org', 'subject' => 'Training request received', 'body' => 'Hi Real', 'category' => 'training', 'sent_at' => now()]);
+        VatssaEmailLog::create(['user_id' => $mentor->id, 'training_id' => $training->id, 'to_address' => 'mentor@example.org', 'subject' => 'You are no longer mentoring Real Name', 'body' => null, 'category' => 'other', 'sent_at' => now()]);
+        DB::table('vatssa_moodle_links')->insert(['user_id' => $student->id, 'moodle_user_id' => 77, 'created_at' => now(), 'updated_at' => now()]);
+        VatssaTheoryResult::create(['user_id' => $student->id, 'rating_id' => $this->s2->id, 'passed' => true, 'finished_at' => now(), 'source' => 'moodle', 'moodle_attempt_id' => 501]);
+
+        $student->email = VatssaDiscordSyncController::PSEUDONYMISED_EMAIL;
+        $student->save();
+
+        $own = VatssaEmailLog::where('user_id', $student->id)->first();
+        $this->assertSame('removed', $own->to_address);
+        $this->assertNull($own->body);
+        $this->assertSame('Training request received', $own->subject);
+        $this->assertStringNotContainsString('Real', VatssaEmailLog::where('user_id', $mentor->id)->first()->subject);
+        $this->assertSame('mentor@example.org', VatssaEmailLog::where('user_id', $mentor->id)->first()->to_address);
+        $this->assertFalse(DB::table('vatssa_moodle_links')->where('user_id', $student->id)->exists());
+        $this->assertSame(1, VatssaTheoryResult::where('user_id', $student->id)->count(), 'Results stay with the pseudonymised training record.');
+    }
+
+    #[Test]
+    public function deleting_a_member_removes_their_theory_data(): void
+    {
+        $training = $this->training(TrainingStatus::PRE_TRAINING);
+        $student = $training->user;
+        $other = $this->waiting();
+        VatssaTrainingMeta::for($training)->forceFill(['theory_state' => VatssaTrainingMeta::OVERRIDDEN, 'theory_state_reason' => 'Staff note'])->save();
+        VatssaEmailLog::create(['user_id' => $student->id, 'training_id' => $training->id, 'to_address' => 'real@example.org', 'subject' => 'x', 'body' => 'Hi', 'category' => 'training', 'sent_at' => now()]);
+        VatssaTheoryResult::create(['user_id' => $student->id, 'rating_id' => $this->s2->id, 'passed' => true, 'finished_at' => now(), 'source' => 'moodle', 'moodle_attempt_id' => 502]);
+        VatssaRequest::raise($training, 'other', 'Check their availability', $this->staff('pipeline-coordinator'));
+        DB::table('vatssa_moodle_links')->insert(['user_id' => $student->id, 'moodle_user_id' => 78, 'created_at' => now(), 'updated_at' => now()]);
+        VatssaStaffAlert::create(['kind' => 'x', 'message' => 'Someone (CID ' . $student->id . ') left.', 'payload' => [], 'state' => 'sent']);
+
+        $student->delete();
+
+        $this->assertSame(0, VatssaEmailLog::where('user_id', $student->id)->count());
+        $this->assertSame(0, VatssaTheoryResult::where('user_id', $student->id)->count());
+        $this->assertSame(0, VatssaRequest::where('user_id', $student->id)->count());
+        $this->assertNull(VatssaTrainingMeta::find($training->id));
+        $this->assertFalse(DB::table('vatssa_moodle_links')->where('user_id', $student->id)->exists());
+        $this->assertSame(0, VatssaStaffAlert::where('message', 'like', '%CID ' . $student->id . '%')->count());
+        $this->assertNotNull(VatssaTrainingMeta::find($other->id), 'Other members are untouched.');
+    }
+
+    #[Test]
+    public function completing_a_training_does_not_email_the_mentor_that_they_were_released(): void
+    {
+        config(['vatssa.theory_automation' => true]);
+        [$training, $mentor] = $this->active();
+        DB::table('trainings')->where('id', $training->id)->update(['type' => VatssaTrainingRules::REFRESH]);
+
+        $this->actingAs($this->staff('atc-training-manager'))->post(route('training.action.complete', $training->id))->assertSessionHasNoErrors();
+
+        $this->assertSame(TrainingStatus::COMPLETED, $training->fresh()->status);
+        $this->assertSame(0, $training->mentors()->count());
+        Notification::assertNotSentTo($mentor, VatssaTemplatedNotification::class, fn ($n) => $n->key === 'mentor_released');
+    }
+
+    #[Test]
+    public function closing_a_training_early_still_tells_the_mentor_why(): void
+    {
+        config(['vatssa.theory_automation' => true]);
+        [$training, $mentor] = $this->active();
+        app(VatssaTheory::class)->moveStatus($training, TrainingStatus::CLOSED_BY_SYSTEM, null, 'Left the VATSSA Discord');
+
+        $sent = Notification::sent($mentor, VatssaTemplatedNotification::class, fn ($n) => $n->key === 'mentor_released');
+        $this->assertCount(1, $sent);
+        $this->assertSame('The training was closed: Left the VATSSA Discord.', $sent->first()->vars['reason']);
+    }
+
+    #[Test]
+    public function a_new_training_leaves_an_unlimited_exam_unlimited(): void
+    {
+        config(['vatssa.theory_automation' => true]);
+        $calls = [];
+        Http::fake(['moodle.test/*' => function (HttpRequest $request) use (&$calls) {
+            $calls[] = $request['wsfunction'];
+
+            return match ($request['wsfunction']) {
+                'core_user_get_users_by_field' => Http::response([['id' => 5, 'username' => 'x']]),
+                'local_vatssa_get_exam_attempts' => Http::response(['attempts' => [], 'attempts_allowed' => 0, 'attempts_used' => 2]),
+                default => Http::response(null),
+            };
+        }]);
+
+        app(VatssaEnrolment::class)->enrol($this->training(TrainingStatus::IN_QUEUE), resetAttempts: true);
+
+        $this->assertContains('enrol_manual_enrol_users', $calls);
+        $this->assertNotContains('local_vatssa_set_user_attempts', $calls);
+    }
+
+    #[Test]
+    public function the_hours_check_does_not_call_vatsim_while_vatsim_asks_to_wait(): void
+    {
+        DB::table('area_rating')->updateOrInsert(['area_id' => $this->area->id, 'rating_id' => $this->s2->id], ['hour_requirement' => 50]);
+        Http::fake(['api.vatsim.net/*' => Http::response(null, 429, ['Retry-After' => '120'])]);
+
+        $this->assertNull(VatssaTrainingRules::hoursProblem(User::factory()->create(), collect([$this->s2]), $this->area->id), 'Unchecked, never blocked.');
+        $this->assertTrue(app(VatssaVatsimFacts::class)->held(), 'The 429 holds every VATSIM call.');
+        Http::assertSentCount(1);
+
+        VatssaTrainingRules::hoursProblem(User::factory()->create(), collect([$this->s2]), $this->area->id);
+        Http::assertSentCount(1);
+        VatssaTheoryStage::$pendingHoursOverride = null;
+    }
+
+    #[Test]
+    public function a_double_click_on_a_theory_override_sends_one_email(): void
+    {
+        config(['vatssa.theory_automation' => true]);
+        $training = $this->training(TrainingStatus::IN_QUEUE);
+        $atm = $this->staff('atc-training-manager');
+        $send = fn () => $this->actingAs($atm)->post(route('vatssa.training.theory', $training->id), ['state' => 'overridden', 'scope' => 'training', 'reason' => 'Instructor']);
+
+        $send()->assertSessionHasNoErrors();
+        $send();
+
+        $this->assertCount(1, Notification::sent($training->user, VatssaTemplatedNotification::class, fn ($n) => $n->key === 'theory_passed'));
     }
 }

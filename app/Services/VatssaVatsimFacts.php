@@ -173,6 +173,25 @@ class VatssaVatsimFacts
     }
 
     /**
+     * For other VATSIM callers (the hours check on staff-created trainings): true while VATSIM has
+     * asked CC to wait. The limit is shared by the whole server.
+     */
+    public function held(): bool
+    {
+        return $this->retryHeld();
+    }
+
+    /**
+     * For other VATSIM callers: a 429 (or a 503 with Retry-After) holds every VATSIM call for as long as VATSIM asks.
+     */
+    public function noteWait(Response $response): void
+    {
+        if ($this->asksToWait($response)) {
+            $this->holdLookups($response);
+        }
+    }
+
+    /**
      * Hold lookups while an ATC hours command runs. Each run is tracked, so one finishing
      * cannot release another, and expires after three hours in case it dies. Never throws:
      * this must not stop upstream's job.

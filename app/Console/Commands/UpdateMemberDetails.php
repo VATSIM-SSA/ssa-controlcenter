@@ -100,8 +100,9 @@ class UpdateMemberDetails extends Command
             // the closure is recorded explicitly below, so the LogsActivity trait
             // would only add a duplicate entry for this bulk maintenance write.
             activity()->withoutLogging(function () use ($training) {
-                $training->updateStatus(TrainingStatus::CLOSED_BY_SYSTEM);
+                // VATSSA: the reason first, so the mentor's email (theory stage) carries it.
                 $training->closed_reason = 'The student has left or is no longer part of our division.';
+                $training->updateStatus(TrainingStatus::CLOSED_BY_SYSTEM);
                 $training->save();
             });
 
