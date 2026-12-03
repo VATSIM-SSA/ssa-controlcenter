@@ -45,7 +45,7 @@ class VatssaTheoryListController extends Controller
             ->sortBy(fn (Training $t) => $metas[$t->id]->mentor_lost_at->getTimestamp())
             ->each(fn (Training $t) => $t->vatssa_needs_mentor = true);
         $waiting = $visible->diffKeys($needsMentor)->filter(fn (Training $t) => VatssaPipelines::isWaiting($t))
-            ->sortBy(fn (Training $t) => VatssaPipelines::since($t, $metas[$t->id])->getTimestamp());
+            ->sort(fn (Training $a, Training $b) => VatssaPipelines::queueKey($a, $metas[$a->id]) <=> VatssaPipelines::queueKey($b, $metas[$b->id]));
 
         return $needsMentor->concat($waiting)->concat($visible->diffKeys($needsMentor)->diffKeys($waiting))->values();
     }

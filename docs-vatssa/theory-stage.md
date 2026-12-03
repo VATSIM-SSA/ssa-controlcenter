@@ -11,9 +11,9 @@ With both off, results are only stored: no status changes, staff still mark theo
 
 ## For staff
 
-**Theory state** of a training: Not passed and Passed are set by the system from Moodle. Overridden and Not required are set by hand, with a reason, by the ATC Training Manager or an admin. An override records a pass of that rating's exam. Undoing it removes that pass, and changing the ratings ends the override.
+**Theory state** of a training: Not passed and Passed are set by the system from Moodle. Overridden and Not required are set by hand, with a reason, by the ATC Training Manager or an admin. An override is always a permanent pass of that rating's exam (2 Dec). Undoing it removes that pass and the queue date with it: when the student passes, the day they passed becomes the queue date, as for everyone else. Changing the ratings ends the override.
 
-**Sidebar, Requests:** Theory (ATC Training Manager and admin), Open, Closed. Open has a tab per pipeline (S1, S2, S3, C1, Endorsements) and lists Awaiting exam, In training, Priority: needs a mentor, Waiting for a mentor, and Paused. Empty sections are hidden. The queue date is the later of the application and the theory pass.
+**Sidebar, Requests:** Theory (ATC Training Manager and admin), Open, Closed. Open has a tab per pipeline (S1, S2, S3, C1, Endorsements) and lists Awaiting exam, In training, Priority: needs a mentor, Waiting for a mentor, and Paused. Empty sections are hidden. The queue date is the later of the application and the day the theory was passed (for an override or Not required, the day it was set). On the same date, whose theory was done first goes first, then who applied first. A student's place counts every area of their pipeline, on every page, even for a coordinator who sees only some areas. Pre-training means waiting for a mentor: all theory happens in In queue (the Theory stage). Awaiting exam means the student is ready and the exam is being scheduled or already is.
 
 **On a training in the theory stage** only the ATC Training Manager and admins change anything. Nobody moves a training to Active or Awaiting exam without theory passed, overridden or not required. A student can close their own training in In queue or Pre-training, not in Active. There is no status picker: staff get a button for each move that is allowed. Ready for exam needs Active training and a mentor, so a training on the priority list cannot be marked ready.
 
@@ -21,13 +21,19 @@ With both off, results are only stored: no status changes, staff still mark theo
 
 **Theory actions in the staff bar** (ATC Training Manager, admin): override or Not required, grant extra exam attempts (still 24 hours apart), override the Discord or Moodle requirement, link a Moodle account by hand, change the queue date (every change kept).
 
-**Pause** (Pipeline Coordinator and up, Active training or Awaiting exam with a mentor only; Resume stays for leave already started): an end date, a reason, and whether the mentor stays or is released; it resumes by itself. A pause also settles an open activity check, and so does losing the mentor. Students, their mentors and staff can request a leave of absence, which goes to every coordinator. Pausing the training, from the request or with the Pause button, completes it. Closing a paused training ends its pause.
+**Pause** (Pipeline Coordinator and up, Active training with a mentor only; Resume stays for leave already started): an end date (no limit), a reason, and whether the mentor stays or is released; it resumes by itself. Pausing ends the student's active solo endorsement. Awaiting exam cannot be paused: staff first cancel the CPT with Events and the examiner and press Mark not ready for exam (2 Dec). A pause also settles an open activity check, and so does losing the mentor. Students, their mentors and staff can request a leave of absence, which goes to every coordinator. Pausing the training, from the request or with the Pause button, completes it. Closing a paused training ends its pause.
 
-**Check activity** (trainings with a mentor, not while paused): sends the interest email. No answer in 14 days closes the training. The student can also confirm on My training.
+**Mentor lost** reasons are open to anyone who can remove a mentor; "Student asked for a new mentor" is agreed with the ATM first. A new mentor sends VATSSA's "Your mentor is…" email instead of upstream's.
+
+**Check activity** (trainings with a mentor, not while paused): sends "Do you want to continue your training?" with a Confirm button (upstream's interest email while the automation is off). No answer in 14 days closes the training. The student can also confirm on My training.
 
 **Applying** needs the member on the VATSSA Discord (checked from the bot's data; "Unknown" is allowed). When creating a training, staff with the override can skip Discord, Moodle or the hour requirement, each with a reason. Leaving the Discord closes the training if the member is still out when CC handles it (Closed by system, "Left the VATSSA Discord") and alerts staff in Discord.
 
 **Pages:** My training (students, only while the stage is on), the Moodle card on the member page (staff and mentors, not the member), Reports → Theory and waiting, Administration → Theory exams and Email templates (admin).
+
+**Reopening** a closed training tells the student: "reopened", then, when the theory is already done, the waiting-list email.
+
+**Fixtures:** every new model has a factory; `php artisan db:seed --class=VatssaTheorySeeder` (dev and staging only, after VatssaSeeder) adds one training in every theory-stage state.
 
 **Emails** are logged: training emails to the student with their text, every other email by subject only. The training page shows that training's emails (a student sees only their own); the member page (staff) shows all of them. Reply-To: the area's contact email, otherwise the address on the Email templates page.
 
@@ -70,13 +76,15 @@ Checked on apply, staff create and edit (only when the type or ratings change):
 - Transfer: controllers whose division is now VATSSA; the current rating only.
 - FSS endorsement: C1 or higher and active on the roster.
 
-Completed needs Awaiting exam and a passed exam report, except that Refresh, Transfer and Familiarisation finish on their mentor's OK, with an optional checkout, no solo and no rating upgrade request. A training in the Theory stage, on the waiting list or without a mentor cannot be paused. Without a mentor, the training page has no Grant solo endorsement button.
+Completed needs Awaiting exam and a passed exam report, except that Refresh, Transfer, Familiarisation and FSS endorsement training finish on their mentor's OK, with an optional checkout (for FSS, the Operational Training Session), no solo and no rating upgrade request. The mentor records that OK with a Ready to complete request; marking it done completes the training. A passed checkout counts without it (2 Dec). A training in the Theory stage, on the waiting list, without a mentor or in Awaiting exam cannot be paused. Solo endorsements: with a mentor, in Active training or Awaiting exam (to bridge to the exam date), never for S1.
 
 ## Requests
 
 - **Theory stage, waiting list, and Active without a mentor:** staff raise Task or Close training. In the Theory stage and on the waiting list, the student has no Request menu but can close their own training. In Active without a mentor, the student can ask to close it.
-- **Active with a mentor:** staff and the mentor raise Solo endorsement, Ready for exam, Leave of absence or Task; the student asks for leave or to close, and is told the mentor must request the other two.
-- **Awaiting exam:** staff and the mentor raise Leave of absence or Task; the student asks for leave or to close.
+- **Active with a mentor:** staff and the mentor raise Solo endorsement (not S1), Ready for exam, Leave of absence or Task; the mentor of a Refresh, Transfer, Familiarisation or FSS training raises Ready to complete; the student asks for leave or to close, and is told the mentor must request the solo and the exam.
+- **Awaiting exam:** staff and the mentor raise Solo endorsement (not S1), Leave of absence or Task; the student asks for leave or to close. Leave there is refused until the exam is cancelled and the training marked not ready.
+
+A Solo endorsement request has no Done: Grant solo opens the page where the solo is made, and the request closes by itself when a solo is issued to that student. A Visiting endorsement request is marked done only by staff who can grant visiting endorsements, and only once the student has one in CC: Membership checks the visitor's history, the ATM grants it, and without it the visitor cannot control. A Rating upgrade request is marked done once the DD, DDD or Membership Manager has upgraded the rating at VATSIM.
 
 Approving Close training needs the same right as the normal close button. The approver writes the reason the student sees.
 

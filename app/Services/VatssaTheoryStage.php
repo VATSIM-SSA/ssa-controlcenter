@@ -8,6 +8,7 @@ use App\Http\Controllers\TrainingActivityController;
 use App\Http\Controllers\VatssaTheoryListController;
 use App\Http\Middleware\VatssaTrainingFormGuard;
 use App\Jobs\VatssaTheoryJob;
+use App\Models\Endorsement;
 use App\Models\Rating;
 use App\Models\Training;
 use App\Models\TrainingActivity;
@@ -17,6 +18,7 @@ use App\Models\User;
 use App\Models\VatssaRequest;
 use App\Models\VatssaTrainingMeta;
 use App\Notifications\TrainingCreatedNotification;
+use App\Notifications\TrainingMentorNotification;
 use App\Notifications\TrainingPreStatusNotification;
 use App\Services\DivisionApi\Adapters\NoOpAdapter;
 use App\Services\DivisionApi\Adapters\VatssaExamAdapter;
@@ -161,17 +163,26 @@ class VatssaTheoryStage
     }
 
     /**
-     * Refresh, Transfer and Familiarisation need only a mentor, whose OK is enough. Anything
-     * else (or one of those without a mentor) needs a passed exam report; completing the whole training also needs
-     * Awaiting exam. A part (one rating of several) may be completed earlier.
+     * Refresh, Transfer, Familiarisation and FSS finish on the mentor's OK, which the mentor records with a
+     * Ready to complete request (Daniël, 2 Dec). Anything else (or one of those without that OK) needs
+     * a passed exam report; completing the whole training also needs Awaiting exam. A part (one rating
+     * of several) may be completed earlier.
      */
     public static function canComplete(Training $training, bool $whole): bool
     {
-        if (VatssaTrainingRules::mentorFinishes($training) && VatssaPipelines::inTraining($training) && $training->mentors->isNotEmpty()) {
+        if (VatssaTrainingRules::mentorFinishes($training) && VatssaPipelines::inTraining($training) && $training->mentors->isNotEmpty()
+            && self::mentorSaidReady($training)) {
             return true;
         }
 
         return self::hasPassedExam($training) && (! $whole || $training->status === TrainingStatus::AWAITING_EXAM);
+    }
+
+    /** The mentor has raised Ready to complete, and nobody declined it. */
+    public static function mentorSaidReady(Training $training): bool
+    {
+        return VatssaRequest::where('training_id', $training->id)->where('type', 'complete_ok')
+            ->whereIn('status', [VatssaRequest::OPEN, VatssaRequest::DONE])->exists();
     }
 
     /**
@@ -192,8 +203,8 @@ class VatssaTheoryStage
             $mentorFinishes && $to === TrainingStatus::ACTIVE_TRAINING => ['key' => 'Unready', 'label' => 'Back to Active training', 'icon' => 'fa-rotate-left', 'tone' => 'warning',
                 'text' => 'Back to Active training with the same mentor.'],
             $mentorFinishes && $to === TrainingStatus::COMPLETED => ['key' => 'Complete', 'label' => 'Complete training', 'icon' => 'fa-check', 'tone' => 'success',
-                'text' => ($training->mentors->isEmpty() ? 'A passed checkout report is on file.'
-                    : 'Only once the mentor (' . $training->mentors->pluck('name')->implode(', ') . ') says the student is ready. A checkout is optional.')
+                'text' => (! self::mentorSaidReady($training) ? 'A passed checkout report is on file.'
+                    : 'The mentor (' . $training->mentors->pluck('name')->implode(', ') . ') has said in CC that the student is ready. A checkout is optional.')
                     . (strtoupper((string) $lastResult) === 'FAILED' ? ' Note: the latest checkout report says failed.' : '')],
             $to === TrainingStatus::AWAITING_EXAM => ['key' => 'Ready', 'label' => 'Mark ready for exam', 'icon' => 'fa-flag-checkered', 'tone' => 'success',
                 'text' => 'The training moves to Awaiting exam. Book the practical exam with the student.'],
@@ -221,7 +232,7 @@ class VatssaTheoryStage
             $target === TrainingStatus::AWAITING_EXAM && $training->status === TrainingStatus::ACTIVE_TRAINING => 'Needs a mentor. Assign one first.',
             $target === TrainingStatus::AWAITING_EXAM => 'Only from Active training.',
             in_array($target, VatssaPipelines::WAITING, true) && $training->status->isInProgress() => 'An active training does not go back to the waiting list. Use Mentor lost.',
-            $target === TrainingStatus::COMPLETED && VatssaTrainingRules::mentorFinishes($training) => 'Needs a mentor, whose OK is enough, or a passed checkout report while in Awaiting exam.',
+            $target === TrainingStatus::COMPLETED && VatssaTrainingRules::mentorFinishes($training) => 'Needs the mentor\'s Ready to complete request (the mentor raises it from the Request menu), or a passed checkout report while in Awaiting exam.',
             $target === TrainingStatus::COMPLETED => 'Only from Awaiting exam, once a passed exam report is filed.',
             $training->status->isClosed() && $training->user->hasActiveTrainings(true) => 'The student already has another open training; close that one first.',
             default => 'Not from ' . $training->status->label() . '.',
@@ -320,6 +331,19 @@ class VatssaTheoryStage
 
     private static function trainingEvents(): void
     {
+        // A solo issued to the student completes their open Solo endorsement request (Daniël, 2 Dec).
+        Endorsement::created(function (Endorsement $endorsement) {
+            if ($endorsement->type !== 'SOLO') {
+                return;
+            }
+            foreach (VatssaRequest::open()->where('type', 'solo')->where('user_id', $endorsement->user_id)->get() as $request) {
+                $request->forceFill(['status' => VatssaRequest::DONE, 'closed_by' => Auth::id(), 'closed_at' => now()])->save();
+                if ($request->training) {
+                    app(VatssaTheory::class)->log($request->training, 'Request done: Solo endorsement (the solo was issued).', Auth::user());
+                }
+            }
+        });
+
         Training::created(function (Training $training) {
             if (self::$pendingDiscordOverride) {
                 VatssaTrainingMeta::for($training)->forceFill([
@@ -411,6 +435,11 @@ class VatssaTheoryStage
                 VatssaTrainingMeta::where('training_id', $training->id)->whereNotNull('paused_until')->update(['paused_until' => null, 'pause_reason' => null]);
             }
 
+            if ($training->status === TrainingStatus::COMPLETED) {
+                VatssaRequest::open()->where('training_id', $training->id)->where('type', 'complete_ok')
+                    ->update(['status' => VatssaRequest::DONE, 'closed_by' => Auth::id(), 'closed_at' => now()]);
+            }
+
             if ($training->status === TrainingStatus::AWAITING_EXAM) {
                 VatssaRequest::open()->where('training_id', $training->id)->where('type', 'exam_ready')
                     ->update(['status' => VatssaRequest::DONE, 'closed_by' => Auth::id(), 'closed_at' => now()]);
@@ -423,6 +452,12 @@ class VatssaTheoryStage
 
             if ($old->isClosed() && $training->status->isOpen()) {
                 VatssaTheoryJob::dispatch('reenrol', $training->id)->afterCommit();
+                // The student is always told (Daniël, 2 Dec): reopened, then, with theory done, the waiting list.
+                $mail = app(VatssaTrainingMail::class);
+                $mail->send($training, 'reopened');
+                if ($training->status === TrainingStatus::PRE_TRAINING) {
+                    $mail->send($training, 'theory_already_passed');
+                }
             }
         });
     }
@@ -469,10 +504,12 @@ class VatssaTheoryStage
 
     private static function mail(): void
     {
-        // Upstream's own "request received" and "pre-training" emails are replaced by the theory flow's.
+        // Upstream's own "request received", "pre-training" and "mentor assigned" emails are replaced by
+        // the theory flow's (VatssaTheory::mentorsChanged sends mentor_assigned).
         Event::listen(NotificationSending::class, function (NotificationSending $event) {
             if ($event->channel === 'mail' && VatssaTheoryStage::automation()
-                && ($event->notification instanceof TrainingCreatedNotification || $event->notification instanceof TrainingPreStatusNotification)) {
+                && ($event->notification instanceof TrainingCreatedNotification || $event->notification instanceof TrainingPreStatusNotification
+                    || $event->notification instanceof TrainingMentorNotification)) {
                 return false;
             }
             VatssaEmailLogger::sending($event);

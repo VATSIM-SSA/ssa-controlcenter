@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -11,6 +12,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class VatssaTheoryResult extends Model
 {
+    use HasFactory;
+
     protected $table = 'vatssa_theory_results';
 
     protected $fillable = ['user_id', 'rating_id', 'moodle_quiz_id', 'moodle_attempt_id', 'attempt_number', 'score_percent',

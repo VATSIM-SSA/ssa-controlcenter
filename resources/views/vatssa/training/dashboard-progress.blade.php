@@ -20,7 +20,7 @@
                 ? 'Log in once to the training platform with your VATSIM account; we enrol you the moment you do.'
                 : 'Complete the theory course and pass the exam on the training platform.',
             2 => 'You are on the waiting list for a mentor. The average wait is ' . app(\App\Services\VatssaWaitEstimates::class)->describe($vatssaTraining) . '.',
-            3 => $vatssaTraining->mentors->isEmpty() ? 'Your mentor is no longer available; you are first in line for the next one.' : 'Your mentor is ' . $vatssaTraining->mentors->pluck('name')->implode(', ') . '.',
+            3 => $vatssaTraining->mentors->isEmpty() ? 'You are on the priority list: you get the next free mentor before anyone on the waiting list.' : 'Your mentor is ' . $vatssaTraining->mentors->pluck('name')->implode(', ') . '.',
             default => 'Next is your ' . ($vatssaCheckout ? 'checkout' : 'exam') . '; training staff arrange it with you.',
         };
     @endphp

@@ -4,7 +4,10 @@
     $rqTypes = \App\Models\VatssaRequest::raisableTypes($training, Auth::user());
     $rqOpen = \App\Models\VatssaRequest::openTypes($training, Auth::user());
     $rqText = [
-        'solo' => ['Ask for a solo endorsement for ' . $training->user->first_name . '.', 'Which position, and why the student is ready'],
+        'solo' => [$training->status === \App\Helpers\TrainingStatus::AWAITING_EXAM
+            ? 'Ask for a solo endorsement for ' . $training->user->first_name . ', for example to bridge to the exam date.'
+            : 'Ask for a solo endorsement for ' . $training->user->first_name . '.', 'Which position, until when, and why the student is ready'],
+        'complete_ok' => ['Tell the training staff that ' . $training->user->first_name . ' is ready to complete this training. When staff accept, it is completed. A checkout is optional.', 'What the student has shown; anything staff should know'],
         'exam_ready' => [\App\Services\VatssaTrainingRules::mentorFinishes($training)
             ? 'Ask for an optional checkout. When staff accept, the training moves to Awaiting exam.'
             : $training->user->first_name . ' is ready for the practical exam. When staff accept, the training moves to Awaiting exam.', 'What the student has covered; any dates that suit them'],

@@ -171,17 +171,11 @@ class VatssaTheory
                 ->where('override_by', $meta->theory_state_by)->where('override_reason', $meta->theory_state_reason)->delete();
         }
 
-        $queueDate = $meta->queue_date;
+        // The old queue date goes with it (Daniël, 2 Dec): if the results show a pass, the day of that pass
+        // becomes the queue date, as for everyone else (setState).
         $this->setState($training, $meta, VatssaTrainingMeta::NOT_PASSED, null, $actor, null);
-        $this->log($training, 'Theory override removed.', $actor);
+        $this->log($training, 'Theory override removed. The queue date is cleared: the day the theory is passed becomes the new one.', $actor);
         $this->refresh($training, notify: false);
-
-        // Passed from the results straight away: keep the place it already had.
-        $meta = $meta->fresh();
-        if ($queueDate && $meta->theoryDone()) {
-            $meta->queue_date = $queueDate;
-            $meta->save();
-        }
     }
 
     /**
@@ -313,6 +307,11 @@ class VatssaTheory
             if ($meta->exists && $meta->mentor_lost_at !== null) {
                 $meta->forceFill(['mentor_lost_at' => null, 'priority_reason' => null])->save();
             }
+            // A mentor who was not there before: VATSSA's own "Your mentor is" email (upstream's is held back).
+            if ($before !== null && array_diff($now, array_map('intval', $before)) !== []) {
+                $training->unsetRelation('mentors');
+                app(VatssaTrainingMail::class)->send($training, 'mentor_assigned');
+            }
 
             return;
         }
@@ -361,6 +360,22 @@ class VatssaTheory
         TrainingActivityController::create($training->id, self::ACTIVITY, null, null, $actor?->id, mb_substr($text, 0, 1000));
     }
 
+    /**
+     * When the theory of this training was passed: the latest of each of its exams' first pass. Null
+     * when an exam has no pass recorded.
+     */
+    public function passedOn(Training $training): ?Carbon
+    {
+        $exams = $this->examsFor($training);
+        if ($exams->isEmpty()) {
+            return null;
+        }
+        $first = $exams->map(fn (VatssaTheoryExam $e) => VatssaTheoryResult::where('user_id', $training->user_id)
+            ->where('rating_id', $e->rating_id)->where('passed', true)->min('finished_at'));
+
+        return $first->contains(null) ? null : Carbon::parse($first->max());
+    }
+
     private function setState(Training $training, VatssaTrainingMeta $meta, string $state, ?string $reason, ?User $actor, ?string $scope): void
     {
         $wasDone = $meta->theoryDone();
@@ -372,8 +387,11 @@ class VatssaTheory
 
         $isDone = $meta->theoryDone();
         if ($isDone && ! $wasDone && $meta->queue_date === null) {
-            // The later of creation and this moment; now is never earlier than creation.
-            $meta->queue_date = now();
+            // The later of applying and the theory (Daniël, 2 Dec: "that's the date he passed theory"): for a pass,
+            // when the last exam was first passed; for an override or Not required, now. Ties: queueOrder().
+            $passedOn = $state === VatssaTrainingMeta::PASSED ? $this->passedOn($training) : null;
+            $created = Carbon::parse($training->created_at);
+            $meta->queue_date = $passedOn && $passedOn->gt($created) ? $passedOn : ($passedOn ? $created : now());
         } elseif (! $isDone) {
             $meta->queue_date = null;
         }

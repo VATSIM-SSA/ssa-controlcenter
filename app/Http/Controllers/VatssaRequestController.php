@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Helpers\TaskStatus;
 use App\Helpers\TrainingStatus;
+use App\Models\Endorsement;
 use App\Models\Task;
 use App\Models\Training;
 use App\Models\VatssaRequest;
@@ -11,6 +12,7 @@ use App\Services\TrainingService;
 use App\Services\VatssaPause;
 use App\Services\VatssaTheory;
 use App\Services\VatssaTheoryStage;
+use App\Services\VatssaTrainingRules;
 use App\Tasks\Types\RatingUpgrade;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -66,6 +68,28 @@ class VatssaRequestController extends Controller
     {
         $req = $this->open($vatssaRequest);
         $training = $req->training;
+
+        // A solo request is done only when the solo really exists (Daniël, 2 Dec): it closes by itself.
+        if ($req->type === 'solo') {
+            return back()->withErrors('This request closes by itself once the solo endorsement is issued. Press Grant solo, or decline it.');
+        }
+        // A visitor cannot control without the endorsement, and a coordinator cannot create one (Daniël, 2 Dec).
+        if ($req->type === 'visiting_endorsement') {
+            if (Auth::user()->cannot('create', [Endorsement::class, 'VISITING'])) {
+                return back()->withErrors('Only staff who can grant visiting endorsements can mark this done. Membership checks the visitor\'s history first, then the ATC Training Manager creates it.');
+            }
+            if (VatssaTrainingRules::visitingCovers($training->user) === null) {
+                return back()->withErrors('The student has no visiting endorsement in CC yet. Create it on the Endorsements page first: without it the visitor cannot control.');
+            }
+        }
+        if ($req->type === 'complete_ok') {
+            if (Auth::user()->cannot('update', $training) || ! VatssaTheoryStage::canComplete($training, whole: true)) {
+                return back()->withErrors('This training cannot be completed now. ' . VatssaTheoryStage::whyNot($training, TrainingStatus::COMPLETED));
+            }
+            if ($error = app(TrainingService::class)->completeWholeTraining($training)) {
+                return back()->withErrors($error);
+            }
+        }
 
         if ($req->type === 'exam_ready') {
             if (! in_array(TrainingStatus::AWAITING_EXAM, VatssaTheoryStage::allowedTargets($training), true)) {

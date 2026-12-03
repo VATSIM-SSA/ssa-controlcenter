@@ -22,8 +22,9 @@ class VatssaTemplatedNotification extends Notification implements ShouldQueue
 
     /**
      * @param  array<string, string>  $vars
+     * @param  array{0: string, 1: string}|null  $button  [url, label], shown under the text of a student email
      */
-    public function __construct(public Training $training, public string $key, public array $vars, public bool $bccNewRequestStaff = false) {}
+    public function __construct(public Training $training, public string $key, public array $vars, public bool $bccNewRequestStaff = false, public ?array $button = null) {}
 
     public function via($notifiable): array
     {
@@ -40,7 +41,7 @@ class VatssaTemplatedNotification extends Notification implements ShouldQueue
                 ->to($notifiable->personalNotificationEmail ?? $notifiable->email, $notifiable->name);
         }
 
-        $mail = (new TrainingMail($rendered['subject'], $this->training, $rendered['lines'], $this->training->area?->contact))
+        $mail = (new TrainingMail($rendered['subject'], $this->training, $rendered['lines'], $this->training->area?->contact, $this->button[0] ?? null, $this->button[1] ?? null))
             ->to($this->training->user->personalNotificationEmail, $this->training->user->name);
 
         if ($this->bccNewRequestStaff) {

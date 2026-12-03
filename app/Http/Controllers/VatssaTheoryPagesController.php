@@ -6,6 +6,7 @@ use anlutro\LaravelSettings\Facade;
 use App\Helpers\TrainingStatus;
 use App\Models\Rating;
 use App\Models\Training;
+use App\Models\TrainingExamination;
 use App\Models\User;
 use App\Models\VatssaEmailLog;
 use App\Models\VatssaTheoryResult;
@@ -44,7 +45,16 @@ class VatssaTheoryPagesController extends Controller
             ? VatssaPipelines::position($training)[0] ?? null
             : null;
 
-        return view('vatssa.training.my-training', compact('training', 'meta', 'exams', 'results', 'emails', 'wait', 'queuePlace'));
+        // The practical exam: a pass today is congratulated (also once the training is completed), a fail
+        // explains what happens next (Daniël, 2 Dec).
+        $examFor = $training ?? Training::where('user_id', $user->id)->where('status', TrainingStatus::COMPLETED->value)
+            ->where('closed_at', '>=', today())->with(['area', 'ratings', 'mentors'])->latest('id')->first();
+        $lastExam = $examFor ? TrainingExamination::where('training_id', $examFor->id)->latest('id')->first() : null;
+        $passedToday = $lastExam && strtoupper((string) $lastExam->result) === 'PASSED'
+            && Carbon::parse($lastExam->examination_date)->isToday() && ! VatssaTrainingRules::mentorFinishes($examFor) ? $examFor : null;
+        $failedExam = $training && $lastExam && strtoupper((string) $lastExam->result) === 'FAILED' && VatssaPipelines::inTraining($training);
+
+        return view('vatssa.training.my-training', compact('training', 'meta', 'exams', 'results', 'emails', 'wait', 'queuePlace', 'passedToday', 'failedExam'));
     }
 
     /**

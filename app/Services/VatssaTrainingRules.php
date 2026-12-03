@@ -39,11 +39,31 @@ class VatssaTrainingRules
     /**
      * Refresh, Transfer and Familiarisation finish on the mentor's OK; a checkout is optional
      * (Daniël, 30 Nov). They train the rating the member already holds, so there is no solo
-     * and no rating upgrade (Handbook v1.3, section 14).
+     * and no rating upgrade (Handbook v1.3, section 14). FSS endorsement training finishes the
+     * same way: its Operational Training Session is optional (Daniël, 2 Dec).
      */
     public static function mentorFinishes(Training $training): bool
     {
-        return in_array((int) $training->type, [self::REFRESH, self::TRANSFER, self::FAMILIARISATION], true);
+        return in_array((int) $training->type, [self::REFRESH, self::TRANSFER, self::FAMILIARISATION], true) || self::isFss($training);
+    }
+
+    /** An FSS endorsement training: its only rating is the FSS endorsement. */
+    public static function isFss(Training $training): bool
+    {
+        $ratings = $training->ratings;
+
+        return $ratings->isNotEmpty() && $ratings->every(fn ($r) => $r->vatsim_rating === null && strtoupper((string) $r->name) === 'FSS');
+    }
+
+    /**
+     * Whether this training can have a solo endorsement: with a mentor, in Active training or Awaiting
+     * exam (to bridge to the exam date), never for S1 and never for a training the mentor finishes
+     * (Daniël, 2 Dec: the policy gives solos to S2, S3 and C1 training only).
+     */
+    public static function soloAllowed(Training $training): bool
+    {
+        return VatssaPipelines::inTraining($training) && $training->mentors->isNotEmpty()
+            && ! self::mentorFinishes($training) && VatssaPipelines::of($training) !== 'S1';
     }
 
     /**

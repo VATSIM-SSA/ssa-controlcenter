@@ -146,11 +146,13 @@
         <div class="table-responsive"><table class="table table-hover vt-table mb-0">
             <thead class="table-light"><tr><th style="width: 3.5rem">#</th><th>Pipeline</th><th>Student</th><th>Training</th><th>Waiting since</th><th>Area</th><th></th></tr></thead>
             <tbody>
-            @foreach($waiting->groupBy('vatssa_group')->sortBy(fn ($set, $g) => array_search($g, VatssaPipelines::ALL, true)) as $set)
-                @foreach($set->values() as $i => $t)
+            @foreach($waiting->groupBy('vatssa_group')->sortBy(fn ($set, $g) => array_search($g, VatssaPipelines::ALL, true)) as $group => $set)
+                {{-- The place counts every area of the pipeline, as on the training page (2 Dec), even for a coordinator who sees only some. --}}
+                @php $places = VatssaPipelines::waitingList($group)->pluck('id')->flip(); @endphp
+                @foreach($set->sortBy(fn ($t) => $places[$t->id] ?? PHP_INT_MAX)->values() as $t)
                     @php $meta = $metas[$t->id]; $since = VatssaPipelines::since($t, $meta); $days = (int) $since->diffInDays(now(), true); @endphp
                     <tr {!! $rowAttrs($t) !!}>
-                        <td><span class="vt-pill muted">{{ $i + 1 }}</span></td>
+                        <td><span class="vt-pill muted">{{ isset($places[$t->id]) ? $places[$t->id] + 1 : '–' }}</span></td>
                         <td class="vt-muted">{{ $t->vatssa_group }}</td>
                         @include('vatssa.partials.student-cell', ['rows' => $openBy->get($t->id, collect())])
                         <td>{!! $ratingOf($t) !!}

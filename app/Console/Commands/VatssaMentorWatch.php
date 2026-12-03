@@ -39,7 +39,7 @@ class VatssaMentorWatch extends Command
                 $meta = VatssaTrainingMeta::for($training);
                 $meta->forceFill(['mentor_lost_at' => now(), 'priority_reason' => 'Lost their mentor'])->save();
                 $theory->settleActivityCheck($training);
-                $theory->log($training, 'Mentor lost: first in line for the next free mentor of this rating.');
+                $theory->log($training, 'Mentor lost: on the priority list for the next free mentor of this rating.');
                 $mail->send($training, 'mentor_changed');
             } elseif (($training->mentors_count > 0 || $meta->isPaused($training)) && $meta->mentor_lost_at !== null) {
                 $meta->forceFill(['mentor_lost_at' => null, 'priority_reason' => null])->save();

@@ -16,8 +16,11 @@
     $saActions = collect(\App\Services\VatssaTheoryStage::statusActions($training))
         ->reject(fn ($a) => $a['to'] === TrainingStatus::COMPLETED && $showCompletionControl);
     // Neither solo nor Pause without a mentor (priority list); Resume stays for leave already started.
-    $saPause = VatssaPipelines::inTraining($training) && ($vt->paused || app(\App\Services\VatssaPause::class)->whyNot($training) === null);
-    $saSolo = $saActive && $saHasMentor && ! \App\Services\VatssaTrainingRules::mentorFinishes($training) && Auth::user()->can('create', [\App\Models\Endorsement::class, 'SOLO']);
+    // In Awaiting exam Pause stays visible: pressing it explains what to undo first (2 Dec).
+    $saPause = VatssaPipelines::inTraining($training) && ($vt->paused || $training->status === TrainingStatus::AWAITING_EXAM
+        || app(\App\Services\VatssaPause::class)->whyNot($training) === null);
+    // Solo: Active training and Awaiting exam (to bridge to the exam date), never S1 (2 Dec).
+    $saSolo = \App\Services\VatssaTrainingRules::soloAllowed($training) && Auth::user()->can('create', [\App\Models\Endorsement::class, 'SOLO']);
     $saInterest = $saHasMentor && \App\Services\VatssaPipelines::inTraining($training)
         && ! $vt->paused
         && ! \App\Models\TrainingInterest::where('training_id', $training->id)->whereNull('confirmed_at')->where('expired', \App\Helpers\InterestStatus::NOT_EXPIRED)->where('deadline', '>', now())->exists();

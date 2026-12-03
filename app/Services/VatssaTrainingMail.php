@@ -16,15 +16,16 @@ class VatssaTrainingMail
 {
     /**
      * @param  array<string, string>  $extra
+     * @param  array{0: string, 1: string}|null  $button  [url, label] for a button under the text
      */
-    public function send(Training $training, string $key, array $extra = [], bool $bccNewRequestStaff = false): void
+    public function send(Training $training, string $key, array $extra = [], bool $bccNewRequestStaff = false, ?array $button = null): void
     {
         if (! VatssaTheoryStage::automation()) {
             return;
         }
 
         $training->loadMissing('user', 'area', 'ratings', 'mentors');
-        $training->user->notify(new VatssaTemplatedNotification($training, $key, $extra + $this->vars($training), $bccNewRequestStaff));
+        $training->user->notify(new VatssaTemplatedNotification($training, $key, $extra + $this->vars($training), $bccNewRequestStaff, $button));
     }
 
     /**
@@ -65,6 +66,7 @@ class VatssaTrainingMail
             'exam' => $exam?->rating?->name ?? $training->getInlineRatings(),
             'attempts' => '',
             'moodle_step' => '',
+            'deadline' => '',
         ];
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -13,6 +14,8 @@ use Illuminate\Support\Facades\DB;
  */
 class VatssaTrainingMeta extends Model
 {
+    use HasFactory;
+
     public const NOT_PASSED = 'not_passed';
 
     public const PASSED = 'passed';

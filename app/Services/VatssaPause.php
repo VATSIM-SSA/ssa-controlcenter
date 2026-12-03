@@ -3,7 +3,9 @@
 namespace App\Services;
 
 use App\Helpers\TrainingStatus;
+use App\Facades\DivisionApi;
 use App\Http\Controllers\TrainingActivityController;
+use App\Models\Endorsement;
 use App\Models\Training;
 use App\Models\User;
 use App\Models\VatssaTrainingMeta;
@@ -25,7 +27,12 @@ class VatssaPause
         // Only Active training and Awaiting exam: in the Theory stage or on the waiting list there is
         // nothing to pause (Daniël, 29 Nov); close the training instead.
         if (! VatssaPipelines::inTraining($training)) {
-            return 'Only a training in progress (Active training or Awaiting exam) can be paused. In the Theory stage or on the waiting list, close it instead.';
+            return 'Only a training in Active training can be paused. In the Theory stage or on the waiting list, close it instead.';
+        }
+
+        // Not while the exam is being scheduled (Daniël, 2 Dec): staff undo that by hand first, so it is not forgotten.
+        if ($training->status === TrainingStatus::AWAITING_EXAM && ! VatssaTrainingMeta::peek($training)->isPaused($training)) {
+            return 'A training in Awaiting exam cannot be paused. First cancel the CPT with Events and the examiner, then press "Mark not ready for exam", and then pause it.';
         }
 
         // Nor without a mentor, such as on the priority list (Daniël, 30 Nov). Leave that already started is not affected.
@@ -57,6 +64,7 @@ class VatssaPause
                 app(VatssaTheory::class)->log($training, 'Off the priority list while paused. It joins again when the pause ends.', $actor);
             }
             app(VatssaTheory::class)->log($training, 'Paused until ' . $until->toEuropeanDate() . '. Reason: ' . $reason, $actor);
+            $this->endSolo($training, $actor);
         });
         $mail = app(VatssaTrainingMail::class);
         $mail->send($training->fresh(), 'paused', ['reason' => $reason, 'pause_until' => $until->toEuropeanDate()]);
@@ -74,6 +82,21 @@ class VatssaPause
             foreach ($mentors as $mentor) {
                 $mail->sendToMentor($mentor, $training, 'student_paused', ['reason' => $reason, 'pause_until' => $until->toEuropeanDate()]);
             }
+        }
+    }
+
+    /**
+     * Leave ends the student's solo (Daniël, 2 Dec, as all three policy documents say). The paused
+     * email tells the student, so upstream's own revoked email is not sent as well.
+     */
+    private function endSolo(Training $training, ?User $actor): void
+    {
+        $solos = Endorsement::where('user_id', $training->user_id)->where('type', 'SOLO')->where('revoked', false)->where('expired', false)
+            ->where(fn ($q) => $q->whereNull('valid_to')->orWhere('valid_to', '>', now()))->get();
+        foreach ($solos as $solo) {
+            DivisionApi::revokeSoloEndorsement($solo);
+            $solo->forceFill(['revoked' => true, 'revoked_by' => $actor?->id, 'valid_to' => now()])->save();
+            app(VatssaTheory::class)->log($training, 'Solo endorsement ended: the training is paused.', $actor);
         }
     }
 

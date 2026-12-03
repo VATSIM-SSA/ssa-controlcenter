@@ -8,6 +8,19 @@ This document covers what is built in the Control Center fork, why each rule exi
 
 **State on 30 November 2026:** 146 theory tests pass (107, plus 39 in `VatssaTheoryReviewTest`). **Read `CC-UI-REALITY-CHECK.md` (in the AIOS vault, `projects/vatssa-training`) before relying on this document:** parts of what it describes conflict with VATSSA's real process. The full suite shows the same 160 failures as clean staging, and no new ones.
 
+**Changed on 2 December 2026 (branch 9; where the sections below differ, this list is right, and so is `theory-stage.md`):**
+- Refresh, Transfer, Familiarisation and **FSS** finish on the mentor's OK, which the mentor records with a **Ready to complete** request. A passed checkout counts without it.
+- **No S1 solo.** A solo can be requested and granted in **Awaiting exam** too. A Solo request has no Done: **Grant solo** opens the endorsement page, and the request closes when a solo is issued.
+- **Visiting endorsement** requests: only staff who grant visiting endorsements mark them done, and only once one exists in CC. **Rating upgrade**: done once the DD, DDD or Membership Manager has upgraded the rating at VATSIM.
+- **Overrides are always permanent.** Undoing one clears the queue date.
+- **Queue date** = the later of applying and the day the theory was passed; ties go to whose theory was done first, then who applied first. Places count every area of the pipeline.
+- **Leave**: no length limit; pausing ends the student's solo; Awaiting exam cannot be paused (cancel the CPT, Mark not ready for exam, then pause).
+- **Emails**: Moodle-waived request text, "straight to the exam" for every type but Standard, two emails on reopening, VATSSA's "Your mentor is…" (upstream's held back), and "Do you want to continue your training?" for Check activity. "First in line" became the priority list everywhere.
+- **Backfill** follows the five go-live rules in section 14, and refuses to run once the stage is on.
+- **Privacy**: pseudonymising or deleting a member clears their theory data.
+- **Fixtures**: factories for every new model, and `VatssaTheorySeeder`.
+- Assumption 6 (FSS) is decided: FSS finishes like Refresh.
+
 ---
 
 ## 1. The two switches

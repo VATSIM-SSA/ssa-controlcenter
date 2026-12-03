@@ -6,6 +6,7 @@ use App\Helpers\TrainingStatus;
 use App\Services\VatssaPipelines;
 use App\Services\VatssaTheory;
 use App\Services\VatssaTrainingRules;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -15,6 +16,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class VatssaRequest extends Model
 {
+    use HasFactory;
+
     protected $table = 'vatssa_requests';
 
     protected $guarded = ['id'];
@@ -27,13 +30,14 @@ class VatssaRequest extends Model
 
     /** Type key => [label, icon, what completing it does]. */
     public const TYPES = [
-        'solo' => ['Solo endorsement', 'fa-clock', 'Grant the solo endorsement on the Endorsements page, then mark this done.'],
-        'exam_ready' => ['Ready for exam', 'fa-flag-checkered', 'Marking it done moves the training to Awaiting exam. Book the exam with the student.'],
+        'solo' => ['Solo endorsement', 'fa-clock', 'Press Grant solo to create it. This request closes by itself once the solo is issued to the student.'],
+        'exam_ready' => ['Ready for exam', 'fa-flag-checkered', 'Marking it done moves the training to Awaiting exam: the student is ready, and the exam is being scheduled. Book it with the student.'],
+        'complete_ok' => ['Ready to complete', 'fa-circle-check', 'The mentor says the student is ready. Marking it done completes the training.'],
         'loa' => ['Leave of absence', 'fa-plane-departure', 'Pause training pauses it until the end date and emails the student and the mentor.'],
         'close' => ['Close training', 'fa-xmark', 'Closes the training and emails the student the reason you write here.'],
         'other' => ['Task', 'fa-list-check', 'Do what it says, then mark it done.'],
-        'visiting_endorsement' => ['Visiting endorsement', 'fa-id-card', 'Create the visiting endorsement on the Endorsements page, then mark this done.'],
-        'rating_upgrade' => ['Rating upgrade', 'fa-circle-arrow-up', 'Marking it done asks for the upgrade the way upstream did (Division API, if on). Make sure the rating is upgraded at VATSIM.'],
+        'visiting_endorsement' => ['Visiting endorsement', 'fa-id-card', 'Membership checks the visitor\'s history, then the ATC Training Manager creates the visiting endorsement on the Endorsements page. Without it the visitor cannot control. Only staff who can grant visiting endorsements can mark this done, and only once the student has one in CC.'],
+        'rating_upgrade' => ['Rating upgrade', 'fa-circle-arrow-up', 'Mark it done once the DD, DDD or Membership Manager has upgraded the rating at VATSIM.'],
     ];
 
     /** Raised by CC itself: Rating upgrade on a passed exam, Visiting endorsement on a completed Familiarisation. */
@@ -72,10 +76,12 @@ class VatssaRequest extends Model
     /**
      * The types this user may raise on this training (Daniël, 30 Nov). In the Theory stage, on the
      * waiting list and without a mentor (priority list): staff raise Task and Close training only.
-     * With a mentor: leave (student, mentor, staff) and Task (mentor, staff), plus Solo endorsement
-     * and Ready for exam (mentor, staff) in Active training only. Refresh, Transfer and
-     * Familiarisation have no solo, and Ready for exam is Ready for checkout (optional). The student may ask to close from
-     * Active training on, with or without a mentor; before that they close it themselves.
+     * With a mentor: leave (student, mentor, staff) and Task (mentor, staff), plus Ready for exam
+     * (mentor, staff) in Active training, and Solo endorsement (mentor, staff) in Active training and
+     * Awaiting exam, never for S1 (2 Dec). Refresh, Transfer, Familiarisation and FSS have no solo, Ready
+     * for exam is Ready for checkout (optional), and only the mentor raises Ready to complete (2 Dec).
+     * The student may ask to close from Active training on, with or without a mentor; before that
+     * they close it themselves.
      *
      * @return array<int, string>
      */
@@ -93,8 +99,9 @@ class VatssaRequest extends Model
         return array_values(array_filter(array_keys(self::TYPES), fn (string $type) => ! in_array($type, self::SYSTEM_TYPES, true) && match ($type) {
             'close' => ($staff && $notTraining) || ($student && VatssaPipelines::inTraining($training)),
             'loa' => ($mentor || $student || $staff) && ! $notTraining,
-            'solo' => ($mentor || $staff) && $active && ! $notTraining && ! VatssaTrainingRules::mentorFinishes($training),
+            'solo' => ($mentor || $staff) && VatssaTrainingRules::soloAllowed($training),
             'exam_ready' => ($mentor || $staff) && $active && ! $notTraining,
+            'complete_ok' => $mentor && ! $notTraining && VatssaTrainingRules::mentorFinishes($training),
             default => $mentor || $staff,
         }));
     }

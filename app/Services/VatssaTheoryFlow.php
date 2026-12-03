@@ -69,14 +69,14 @@ class VatssaTheoryFlow
                 return;
             }
 
-            $hasAccount = $this->hasAccount($training);
-            $this->mail->send($training, 'request_received', [
-                'moodle_step' => match (true) {
-                    (bool) VatssaTrainingMeta::for($training)->moodle_override_by => VatssaMessageTemplates::MOODLE_STEP_WAIVED,
-                    $hasAccount === false => VatssaMessageTemplates::MOODLE_STEP_NO_ACCOUNT,
-                    default => VatssaMessageTemplates::MOODLE_STEP_ACCOUNT,
-                },
-            ], bccNewRequestStaff: true);
+            // Moodle waived: its own text, with nothing about an account (Daniël, 2 Dec).
+            if (VatssaTrainingMeta::for($training)->moodle_override_by) {
+                $this->mail->send($training, 'request_received_waived', [], bccNewRequestStaff: true);
+            } else {
+                $this->mail->send($training, 'request_received', [
+                    'moodle_step' => $this->hasAccount($training) === false ? VatssaMessageTemplates::MOODLE_STEP_NO_ACCOUNT : VatssaMessageTemplates::MOODLE_STEP_ACCOUNT,
+                ], bccNewRequestStaff: true);
+            }
 
             $this->enrolAndMove($training, resetAttempts: true);
         } catch (\Throwable $e) {
@@ -367,7 +367,12 @@ class VatssaTheoryFlow
             }
             $training = $training->fresh(['user', 'area', 'ratings']);
             $done = VatssaTrainingMeta::for($training)->theoryDone();
-            $this->mail->send($training, $done ? 'theory_already_passed' : 'enrolled');
+            // Every type but Standard may go straight to the exam (the override group opens it).
+            $this->mail->send($training, match (true) {
+                $done => 'theory_already_passed',
+                (int) $training->type !== VatssaTrainingRules::STANDARD => 'enrolled_direct',
+                default => 'enrolled',
+            });
         });
     }
 

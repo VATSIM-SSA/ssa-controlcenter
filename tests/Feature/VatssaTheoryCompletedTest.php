@@ -155,8 +155,9 @@ class VatssaTheoryCompletedTest extends TestCase
 
         $meta = VatssaTrainingMeta::for($this->training)->fresh();
         $this->assertSame(VatssaTrainingMeta::OVERRIDDEN, $meta->theory_state);
-        $this->assertSame('training', $meta->override_scope);
-        $this->assertSame(0, VatssaTheoryResult::count(), 'A this-training override records no pass.');
+        // Always permanent (2 Dec): the scope sent is ignored, and the pass is recorded.
+        $this->assertSame('permanent', $meta->override_scope);
+        $this->assertSame(1, VatssaTheoryResult::where('source', 'override')->count());
     }
 
     #[Test]
@@ -341,7 +342,8 @@ class VatssaTheoryCompletedTest extends TestCase
         $this->assertContains('core_group_add_group_members', $calls, 'A refresh goes into the override group.');
         $this->assertContains('local_vatssa_set_user_attempts', $calls);
         Notification::assertSentTo($training->user, VatssaTemplatedNotification::class, fn ($n) => $n->key === 'request_received');
-        Notification::assertSentTo($training->user, VatssaTemplatedNotification::class, fn ($n) => $n->key === 'enrolled');
+        // A Refresh may go straight to the exam (2 Dec), so it gets that text.
+        Notification::assertSentTo($training->user, VatssaTemplatedNotification::class, fn ($n) => $n->key === 'enrolled_direct');
     }
 
     #[Test]
@@ -719,8 +721,9 @@ class VatssaTheoryCompletedTest extends TestCase
         $this->assertSame([], $types($training, User::factory()->create()), 'Anyone else.');
 
         DB::table('trainings')->where('id', $training->id)->update(['status' => TrainingStatus::AWAITING_EXAM->value]);
-        $this->assertSame(['loa', 'other'], $types($training, $staff));
-        $this->assertSame(['loa', 'other'], $types($training, $mentor));
+        // A solo can still be asked for, to bridge to the exam date (2 Dec).
+        $this->assertSame(['loa', 'other', 'solo'], $types($training, $staff));
+        $this->assertSame(['loa', 'other', 'solo'], $types($training, $mentor));
         $this->assertSame(['close', 'loa'], $types($training, $training->user));
 
         DB::table('trainings')->where('id', $training->id)->update(['status' => TrainingStatus::COMPLETED->value]);
@@ -1500,8 +1503,9 @@ class VatssaTheoryCompletedTest extends TestCase
         $this->assertSame('Waived', $meta->moodleBadge()[0]);
         $this->assertSame(0, $moodleCalls, 'Creating and enrolling never ask Moodle.');
         $this->assertTrue($training->activities()->where('comment', 'like', '%Moodle waived%')->exists());
-        Notification::assertSentTo($training->user, VatssaTemplatedNotification::class,
-            fn ($n) => $n->key === 'request_received' && str_contains(json_encode((array) $n), 'You do not need an account on our training platform'));
+        // Its own text, with nothing about an account (2 Dec).
+        Notification::assertSentTo($training->user, VatssaTemplatedNotification::class, fn ($n) => $n->key === 'request_received_waived');
+        Notification::assertNotSentTo($training->user, VatssaTemplatedNotification::class, fn ($n) => $n->key === 'request_received');
         Notification::assertNotSentTo($training->user, VatssaTemplatedNotification::class, fn ($n) => $n->key === 'enrolled');
     }
 
@@ -1625,16 +1629,18 @@ class VatssaTheoryCompletedTest extends TestCase
     }
 
     #[Test]
-    public function releasing_the_mentor_at_pause_while_awaiting_exam_goes_back_to_active(): void
+    public function a_training_awaiting_its_exam_is_not_paused_and_keeps_its_mentor(): void
     {
-        [$training] = $this->activeWithMentor();
+        [$training, $mentor] = $this->activeWithMentor();
         DB::table('trainings')->where('id', $training->id)->update(['status' => TrainingStatus::AWAITING_EXAM->value]);
 
+        // Refused (2 Dec): staff cancel the CPT and mark it not ready first.
         $this->actingAs($this->userWithRole('atc-training-manager'))
-            ->post(route('vatssa.training.pause', $training->id), ['until' => now()->addWeeks(2)->format('Y-m-d'), 'reason' => 'away', 'mentor' => 'remove'])->assertSessionHasNoErrors();
+            ->post(route('vatssa.training.pause', $training->id), ['until' => now()->addWeeks(2)->format('Y-m-d'), 'reason' => 'away', 'mentor' => 'remove'])->assertSessionHasErrors();
 
-        $this->assertSame(TrainingStatus::ACTIVE_TRAINING, $training->fresh()->status);
-        $this->assertFalse(VatssaPipelines::isPriority($training->fresh()), 'Only once the leave ends.');
+        $this->assertSame(TrainingStatus::AWAITING_EXAM, $training->fresh()->status);
+        $this->assertTrue($training->mentors()->get()->contains($mentor));
+        $this->assertNull($training->fresh()->paused_at);
     }
 
     #[Test]

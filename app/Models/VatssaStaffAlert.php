@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -9,6 +10,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class VatssaStaffAlert extends Model
 {
+    use HasFactory;
+
     public const UPDATED_AT = null;
 
     protected $table = 'vatssa_staff_alerts';

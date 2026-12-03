@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -9,6 +10,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class VatssaMessageTemplate extends Model
 {
+    use HasFactory;
+
     protected $table = 'vatssa_message_templates';
 
     protected $primaryKey = 'key';

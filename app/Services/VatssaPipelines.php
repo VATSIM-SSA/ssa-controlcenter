@@ -90,8 +90,22 @@ class VatssaPipelines
         return $trainings
             ->filter(fn (Training $t) => $metas[$t->id]->theoryDone() && $metas[$t->id]->mentor_lost_at === null && self::of($t) === $pipeline)
             ->each(fn (Training $t) => $t->vatssa_since = self::since($t, $metas[$t->id]))
-            ->sortBy(fn (Training $t) => $t->vatssa_since->getTimestamp())
+            ->sort(fn (Training $a, Training $b) => self::queueKey($a, $metas[$a->id]) <=> self::queueKey($b, $metas[$b->id]))
             ->values();
+    }
+
+    /**
+     * The waiting-list order: the queue date; on the same date, whose theory was done first as first
+     * recorded; then who applied first (Daniël, 2 Dec).
+     *
+     * @return array<int, int>
+     */
+    public static function queueKey(Training $training, ?VatssaTrainingMeta $meta = null): array
+    {
+        $meta ??= VatssaTrainingMeta::peek($training);
+
+        return [self::since($training, $meta)->getTimestamp(), $meta->theory_state_at?->getTimestamp() ?? PHP_INT_MAX,
+            $training->created_at?->getTimestamp() ?? 0, (int) $training->id];
     }
 
     /**

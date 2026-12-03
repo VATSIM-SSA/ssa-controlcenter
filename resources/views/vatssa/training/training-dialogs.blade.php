@@ -33,7 +33,7 @@
 
     @if($vt->meta->isManual())
         <x-vatssa.action-modal id="vtClear" icon="fa-rotate-left" tone="#d64545" :title="$vt->inTheory ? 'Undo the override' : 'Back to the Theory stage'" :submit="$vt->inTheory ? 'Undo the override' : 'Back to the Theory stage'" submitClass="btn-danger" :action="route('vatssa.training.theory', $training->id)"
-            description="The override is removed and the theory goes back to what the exam results say. If the student has not passed the exam, the training returns to the Theory stage and leaves the waiting list (its queue date is kept for if it comes back).">
+            description="The override is removed and the theory goes back to what the exam results say. If the student has not passed the exam, the training returns to the Theory stage and leaves the waiting list. Its queue date is not kept: when the student passes, the day they passed becomes their queue date, as for everyone else.">
             <input type="hidden" name="state" value="clear">
             <div class="current">Now: <strong>{{ \App\Models\VatssaTrainingMeta::label($vt->meta->theory_state) }}</strong>@if($vt->meta->theory_state_reason): {{ $vt->meta->theory_state_reason }}@endif</div>
         </x-vatssa.action-modal>
@@ -102,7 +102,7 @@
             $paChoice = $paLeave?->mentorChoice();
         @endphp
         <x-vatssa.action-modal id="vtPause" icon="fa-pause" tone="#6c757d" title="Pause training" submit="Pause" submitClass="btn-secondary" :action="route('vatssa.training.pause', $training->id)"
-            description="A leave of absence. It resumes by itself on the end date, and the student is emailed both times.">
+            description="A leave of absence, for as long as needed. It resumes by itself on the end date, and the student is emailed both times. Any solo endorsement the student holds ends now.">
             @if($paLeave)<div class="current mb-3">This completes the leave request from <strong>{{ $paLeave->creator?->name ?? 'Control Center' }}</strong>.</div>@endif
             <label class="form-label fw-semibold" for="vtPauseUntil">Until</label>
             <div class="d-flex flex-wrap gap-2 mb-2">
@@ -123,5 +123,24 @@
                     <label class="form-check-label" for="vtPauseRemove">Release the mentor <span class="vt-muted small d-block">They are emailed and freed for another student. The training joins the priority list on the day the pause ends.</span></label></div>
             @endif
         </x-vatssa.action-modal>
+    @elseif($training->status === \App\Helpers\TrainingStatus::AWAITING_EXAM)
+        {{-- Refused on purpose (2 Dec): staff undo the exam booking themselves, so it is not forgotten. --}}
+        <div class="modal fade vt-modal text-start" id="vtPause" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" style="--vt-tone: #6c757d"><span class="icon"><i class="fas fa-pause"></i></span>Pause training</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-2"><strong>A training in Awaiting exam cannot be paused.</strong></p>
+                    <ol class="mb-0 small">
+                        <li>Cancel the CPT with Events and the examiner.</li>
+                        <li>Press <strong>Mark not ready for exam</strong>.</li>
+                        <li>Then pause it.</li>
+                    </ol>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Understood</button></div>
+            </div></div>
+        </div>
     @endif
 @endif

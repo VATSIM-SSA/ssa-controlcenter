@@ -51,13 +51,14 @@
                 <option value="other">Other</option>
             </select>
             <div id="vtLostNoteWrap" style="display: none"><input type="text" class="form-control" name="note" maxlength="300" placeholder="What happened"></div>
+            <div class="form-text">"Student asked for a new mentor": agree it with the ATC Training Manager first.</div>
         </x-vatssa.action-modal>
     @endif
 @endif
 
 @if($vt->can->update && $training->mentors->isNotEmpty() && \App\Services\VatssaPipelines::inTraining($training))
     <x-vatssa.action-modal id="vtInterest" icon="fa-envelope-circle-check" title="Check activity" submit="Send" :action="route('vatssa.training.interest', $training->id)"
-        description="For a student who seems to have gone quiet. {{ $training->user->first_name }} gets the normal interest email asking whether they still want this training, with a reminder a week before the deadline. Not answered within 14 days, the training closes and the mentor is released. It cannot be sent again until they answer.">
+        description="For a student who seems to have gone quiet. {{ $training->user->first_name }} gets an email asking them to confirm they want to continue (Do you want to continue your training?), with a reminder a week before the deadline. Not answered within 14 days, the training closes and the mentor is released. It cannot be sent again until they answer.">
     </x-vatssa.action-modal>
 @endif
 

@@ -39,8 +39,15 @@
                 <div class="modal-footer">
                     <a href="{{ route('training.show', $r->training_id) }}" class="btn btn-link me-auto">Open training</a>
                     <button type="button" class="btn btn-outline-danger" data-bs-toggle="collapse" data-bs-target="#vtRqDeclineForm{{ $r->id }}">Decline…</button>
-                    @php [$rqGo, $rqGoIcon] = ['loa' => ['Pause training', 'fa-pause'], 'close' => ['Close training', 'fa-xmark']][$r->type] ?? ['Done', 'fa-check']; @endphp
-                    @if($r->type !== 'close' || Auth::user()->can('update', $r->training))
+                    @php [$rqGo, $rqGoIcon] = ['loa' => ['Pause training', 'fa-pause'], 'close' => ['Close training', 'fa-xmark'], 'complete_ok' => ['Complete training', 'fa-check']][$r->type] ?? ['Done', 'fa-check']; @endphp
+                    @if($r->type === 'solo')
+                        {{-- No Done: the request closes by itself once the solo is issued (2 Dec). --}}
+                        @can('create', [\App\Models\Endorsement::class, 'SOLO'])
+                            <a href="{{ route('endorsements.create.id', $r->user_id) }}" class="btn btn-success"><i class="fas fa-clock"></i> Grant solo</a>
+                        @endcan
+                    @elseif($r->type === 'visiting_endorsement' && Auth::user()->cannot('create', [\App\Models\Endorsement::class, 'VISITING']))
+                        <span class="small vt-muted"><i class="fas fa-lock"></i> Only staff who grant visiting endorsements</span>
+                    @elseif(! in_array($r->type, ['close', 'complete_ok'], true) || Auth::user()->can('update', $r->training))
                     <form method="POST" action="{{ route('vatssa.requests.done', $r->id) }}" id="vtRqDoneForm{{ $r->id }}">@csrf<button type="submit" class="btn {{ $r->type === 'close' ? 'btn-danger' : 'btn-success' }}"><i class="fas {{ $rqGoIcon }}"></i> {{ $rqGo }}</button></form>
                     @endif
                 </div>

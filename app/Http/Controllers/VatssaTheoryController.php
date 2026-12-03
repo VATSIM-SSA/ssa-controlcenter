@@ -93,7 +93,7 @@ class VatssaTheoryController extends Controller
         }
         $data = $request->validate([
             'state' => 'required|in:overridden,not_required,clear',
-            'scope' => 'required_if:state,overridden|nullable|in:training,permanent',
+            'scope' => 'nullable|in:training,permanent', // ignored: always permanent
             'reason' => 'required_unless:state,clear|nullable|string|min:3|max:500',
         ]);
 
@@ -103,7 +103,8 @@ class VatssaTheoryController extends Controller
             return back()->withSuccess('Theory override removed.');
         }
 
-        $this->theory->setManual($training, $data['state'], $data['scope'] ?? 'training', $data['reason'], Auth::user());
+        // An override is always a permanent pass of that rating (Daniël, 2 Dec); the scope is no longer chosen.
+        $this->theory->setManual($training, $data['state'], 'permanent', $data['reason'], Auth::user());
         ActivityLogService::warning(LogName::Training, 'Theory set to ' . $data['state'] . ' on training ' . $training->id);
 
         return back()->withSuccess(VatssaTrainingMeta::label($data['state']) . '.');
@@ -316,10 +317,25 @@ class VatssaTheoryController extends Controller
             'key' => sha1($training->id . now()->format('Ymd_His') . random_int(0, 9999)),
             'deadline' => now()->addDays(14),
         ]);
-        $training->user->notify(new TrainingInterestNotification($training, $interest));
+        self::sendActivityCheck($training, $interest);
         $this->theory->log($training, 'Activity check sent (interest email); answer needed by ' . $interest->deadline->toEuropeanDate() . '.', Auth::user());
 
         return back()->withSuccess('Activity check sent. Not answered by ' . $interest->deadline->toEuropeanDate() . ', the training closes.');
+    }
+
+    /**
+     * The activity check email for a training with a mentor: VATSSA's template with a Confirm button
+     * once the automation is on (Daniël, 2 Dec), upstream's interest email before that.
+     */
+    public static function sendActivityCheck(Training $training, TrainingInterest $interest, bool $reminder = false): void
+    {
+        if (! VatssaTheoryStage::automation()) {
+            $training->user->notify(new TrainingInterestNotification($training, $interest, $reminder));
+
+            return;
+        }
+        app(VatssaTrainingMail::class)->send($training, 'activity_check', ['deadline' => $interest->deadline->toEuropeanDate()],
+            button: [route('training.confirm.interest', ['training' => $training->id, 'key' => $interest->key]), 'Yes, I want to continue']);
     }
 
     /**
