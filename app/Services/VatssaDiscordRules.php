@@ -196,7 +196,8 @@ class VatssaDiscordRules
             'roster' => $user !== null && (($p['area'] ?? 'any') === 'any'
                 ? $subject['rosterAny']
                 : $user->atcActivity->contains(fn ($a) => (int) $a->area_id === (int) $p['area'] && $a->atc_active)),
-            'training' => $user !== null && $user->trainings->contains(fn ($t) => $t->status->isOpen() && (int) $t->type !== 5 // the queue counts; familiarisation does not
+            // Any open training counts, the queue and Familiarisation included (Daniël, 29 Nov).
+            'training' => $user !== null && $user->trainings->contains(fn ($t) => $t->status->isOpen()
                 && (($p['area'] ?? 'any') === 'any' || (int) $t->area_id === (int) $p['area'])),
             'endorsement' => $user !== null && $this->endorsed($user, $p),
             default => false, // an unknown type never gives a role
