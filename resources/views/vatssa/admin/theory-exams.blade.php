@@ -26,7 +26,7 @@
             <div class="card-header bg-primary py-3"><h6 class="m-0 fw-bold text-white"><i class="fas fa-file-signature me-1"></i> Exams per rating and endorsement</h6></div>
             <div class="card-body {{ $exams->isEmpty() ? '' : 'p-0' }}">
                 @if($exams->isEmpty())
-                    <div class="text-center py-4 vt-muted"><i class="fas fa-link-slash fa-2x mb-2"></i><p class="mb-0">No exam is linked yet. Until one is, trainings for that rating wait in Theory until someone marks the theory not required.</p></div>
+                    <div class="text-center py-4 vt-muted"><i class="fas fa-link-slash fa-2x mb-2"></i><p class="mb-0">No exam is linked yet. Until one is, trainings for that rating wait in Theory until staff use Pass by override.</p></div>
                 @else
                     <div class="table-responsive">
                     <table class="table table-hover vt-table mb-0">
@@ -64,7 +64,7 @@
                 <p>One exam per rating or endorsement. A pass belongs to the rating, so replacing a quiz keeps every earlier pass.</p>
                 <p><strong>Skip-the-course group:</strong> Refresh, Transfer, Fast-track and Familiarisation trainings go into this Moodle group, which opens the exam without the rest of the course.</p>
                 <p><strong>Also enrolled in:</strong> the courses below the rating, for reference (an S3 student also gets S1 and S2).</p>
-                <p class="mb-0"><strong>In Moodle</strong> the exam quiz needs an idnumber starting with <code>vatssa-exam-</code>, a Grade to pass, "Highest grade", 3 attempts and 24 hours between attempts.</p>
+                <p class="mb-0"><strong>In Moodle</strong> the exam quiz needs an idnumber starting with <code>vatssa-exam-</code>, a Grade to pass, "Highest grade", 3 attempts and 24 hours between attempts. <strong>No previews:</strong> under Quiz &rarr; Permissions, <code>mod/quiz:preview</code> is set to Prohibit for every role except the Exam editor.</p>
             </div>
         </div>
     </div>
@@ -114,7 +114,7 @@
 
 @foreach($exams as $exam)
     <x-vatssa.action-modal :id="'vtRemove' . $exam->id" icon="fa-trash" tone="#d64545" title="Remove the exam link" submit="Remove" submitClass="btn-danger" :action="route('vatssa.admin.theory-exams.delete', $exam)"
-        description="Trainings for this rating stop needing an exam and wait until someone marks the theory not required. Earlier results are kept.">
+        description="Trainings for this rating stop needing an exam and wait until staff use Pass by override. Earlier results are kept.">
         <div class="current">{{ $exam->rating?->name }}: {{ $quizNames[$exam->moodle_quiz_id] ?? 'quiz ' . $exam->moodle_quiz_id }}</div>
     </x-vatssa.action-modal>
 @endforeach

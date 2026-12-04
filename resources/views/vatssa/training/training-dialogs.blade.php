@@ -24,16 +24,10 @@
         <textarea class="form-control" id="vtOverrideReason" name="reason" rows="2" maxlength="500" required placeholder="For example: passed the S2 exam at VATEUD in 2025"></textarea>
     </x-vatssa.action-modal>
 
-    <x-vatssa.action-modal id="vtNotRequired" icon="fa-ban" tone="#6c757d" title="Mark theory not required" submit="Mark not required" submitClass="btn-secondary" :action="route('vatssa.training.theory', $training->id)"
-        description="Use this for a training whose ratings have no theory exam. It joins the waiting list for a mentor today.">
-        <input type="hidden" name="state" value="not_required">
-        <label class="form-label fw-semibold" for="vtNrReason">Reason</label>
-        <textarea class="form-control" id="vtNrReason" name="reason" rows="2" maxlength="500" required></textarea>
-    </x-vatssa.action-modal>
 
     @if($vt->meta->isManual())
         <x-vatssa.action-modal id="vtClear" icon="fa-rotate-left" tone="#d64545" :title="$vt->inTheory ? 'Undo the override' : 'Back to the Theory stage'" :submit="$vt->inTheory ? 'Undo the override' : 'Back to the Theory stage'" submitClass="btn-danger" :action="route('vatssa.training.theory', $training->id)"
-            description="The override is removed and the theory goes back to what the exam results say. If the student has not passed the exam, the training returns to the Theory stage and leaves the waiting list. Its queue date is not kept: when the student passes, the day they passed becomes their queue date, as for everyone else.">
+            description="The override is removed and the theory goes back to what the exam results say. If the student has not passed the exam, the training returns to the Theory stage and leaves the waiting list or the priority list. Its queue date is not kept: when the student passes, the day they passed becomes their queue date, as for everyone else.">
             <input type="hidden" name="state" value="clear">
             <div class="current">Now: <strong>{{ \App\Models\VatssaTrainingMeta::label($vt->meta->theory_state) }}</strong>@if($vt->meta->theory_state_reason): {{ $vt->meta->theory_state_reason }}@endif</div>
         </x-vatssa.action-modal>
@@ -60,12 +54,6 @@
         <textarea class="form-control" id="vtDiscordReason" name="reason" rows="2" maxlength="500" required></textarea>
     </x-vatssa.action-modal>
 
-    <x-vatssa.action-modal id="vtMoodle" icon="fa-school-circle-xmark" tone="#c98a00" title="Waive Moodle" submit="Waive Moodle" submitClass="btn-warning" :action="route('vatssa.training.requirement', $training->id)"
-        description="CC stops trying to find or enrol a Moodle account for this training. Theory then needs an override or Not required.">
-        <input type="hidden" name="what" value="moodle">
-        <label class="form-label fw-semibold" for="vtMoodleReason">Reason</label>
-        <textarea class="form-control" id="vtMoodleReason" name="reason" rows="2" maxlength="500" required></textarea>
-    </x-vatssa.action-modal>
 
     <x-vatssa.action-modal id="vtLink" icon="fa-link" title="Link a Moodle account" submit="Link and enrol" :action="route('vatssa.training.moodle-link', $training->id)"
         description="Only for an account whose Moodle username is not {{ $training->user_id }}. CC enrols that account straight away.">

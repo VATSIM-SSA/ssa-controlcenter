@@ -109,6 +109,36 @@ class VatssaPipelines
     }
 
     /**
+     * Everyone on the priority list of one pipeline, in the order they joined it (oldest first).
+     *
+     * @return Collection<int, Training>
+     */
+    public static function priorityList(string $pipeline): Collection
+    {
+        $trainings = Training::whereIn('status', [TrainingStatus::ACTIVE_TRAINING->value, TrainingStatus::PRE_TRAINING->value])->with(['ratings', 'mentors'])->get();
+        $metas = VatssaTrainingMeta::peekMany($trainings);
+
+        return $trainings->filter(fn (Training $t) => self::isPriority($t, $metas[$t->id]) && self::of($t) === $pipeline)
+            ->sortBy(fn (Training $t) => [$metas[$t->id]->mentor_lost_at->getTimestamp(), $t->id])->values();
+    }
+
+    /**
+     * Place on its pipeline's priority list as [position, of], or null when not on it.
+     *
+     * @return array{0: int, 1: int}|null
+     */
+    public static function priorityPosition(Training $training): ?array
+    {
+        if (! self::isPriority($training)) {
+            return null;
+        }
+        $list = self::priorityList(self::of($training));
+        $index = $list->search(fn (Training $t) => $t->id === $training->id);
+
+        return $index === false ? null : [$index + 1, $list->count()];
+    }
+
+    /**
      * Place on its pipeline's waiting list as [position, of], or null when not waiting.
      *
      * @return array{0: int, 1: int}|null

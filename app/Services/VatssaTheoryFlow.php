@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Helpers\TrainingStatus;
 use App\Jobs\VatssaTheoryJob;
 use App\Models\Training;
+use App\Models\VatssaRequest;
 use App\Models\VatssaTheoryExam;
 use App\Models\VatssaTheoryResult;
 use App\Models\VatssaTrainingMeta;
@@ -69,14 +70,9 @@ class VatssaTheoryFlow
                 return;
             }
 
-            // Moodle waived: its own text, with nothing about an account (Daniël, 2 Dec).
-            if (VatssaTrainingMeta::for($training)->moodle_override_by) {
-                $this->mail->send($training, 'request_received_waived', [], bccNewRequestStaff: true);
-            } else {
-                $this->mail->send($training, 'request_received', [
-                    'moodle_step' => $this->hasAccount($training) === false ? VatssaMessageTemplates::MOODLE_STEP_NO_ACCOUNT : VatssaMessageTemplates::MOODLE_STEP_ACCOUNT,
-                ], bccNewRequestStaff: true);
-            }
+            $this->mail->send($training, 'request_received', [
+                'moodle_step' => $this->hasAccount($training) === false ? VatssaMessageTemplates::MOODLE_STEP_NO_ACCOUNT : VatssaMessageTemplates::MOODLE_STEP_ACCOUNT,
+            ], bccNewRequestStaff: true);
 
             $this->enrolAndMove($training, resetAttempts: true);
         } catch (\Throwable $e) {
@@ -322,23 +318,30 @@ class VatssaTheoryFlow
         return $result;
     }
 
+    /**
+     * Every attempt used without a pass: a task on Open requests and an alert in the Discord staff
+     * channel, once per exam and training (Daniël, 3 Dec). Counted from CC's own results, the same
+     * way the student and the training page count them, so it does not depend on reaching Moodle.
+     */
     private function alertIfOutOfAttempts(Training $training, VatssaTheoryExam $exam, VatssaTheoryResult $result): void
     {
-        if ($result->passed || ! VatssaTheoryStage::automation()) {
+        if ($result->passed || ! VatssaTheoryStage::on() || ! $this->theory->inTheoryStage($training)) {
+            return;
+        }
+        $results = VatssaTheoryResult::where('user_id', $training->user_id)->where('rating_id', $exam->rating_id)->get();
+        $allowed = (int) config('vatssa.moodle.attempts_per_training', 3) + (int) VatssaTrainingMeta::for($training)->attempts_granted;
+        $failed = $results->where('source', 'moodle')->where('passed', false)->whereNotNull('score_percent')->count();
+        if ($results->contains('passed', true) || $failed < $allowed) {
             return;
         }
 
-        try {
-            $moodleUserId = $this->moodle->userIdFor($training->user_id);
-            $info = $moodleUserId ? $this->moodle->examAttempts((int) $exam->moodle_quiz_id, $moodleUserId) : null;
-        } catch (VatssaMoodleException) {
-            return;
+        $text = sprintf('All %d attempts at the %s theory exam used without a pass. Grant extra attempts, or close the training.', $allowed, $exam->rating->name);
+        if (VatssaRequest::open()->where('training_id', $training->id)->where('type', 'other')->where('message', $text)->exists()) {
+            return; // already raised for this exam and this many attempts
         }
-
-        if ($info && $info['attempts_allowed'] > 0 && $info['attempts_used'] >= $info['attempts_allowed']) {
-            $this->alerts->raise('attempts_used', sprintf('%s (CID %d) has used every attempt at the %s exam without passing. Training %d.',
-                $training->user->name, $training->user_id, $exam->rating->name, $training->id), ['training_id' => $training->id]);
-        }
+        VatssaRequest::raise($training, 'other', $text, null);
+        $this->alerts->raise('attempts_used', sprintf('%s (CID %d) has used all %d attempts at the %s exam without passing. Training %d.',
+            $training->user->name, $training->user_id, $allowed, $exam->rating->name, $training->id), ['training_id' => $training->id]);
     }
 
     /**

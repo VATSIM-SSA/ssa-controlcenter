@@ -88,11 +88,14 @@ class VatssaTheoryController extends Controller
         if (! VatssaTheoryStage::on()) {
             return back()->withErrors('The theory stage is off. Nothing was changed.');
         }
-        if (! $this->theory->theoryOpen($training)) {
-            return back()->withErrors('The theory is settled once a training has a mentor; it can no longer be changed.');
+        $clearing = $request->input('state') === 'clear';
+        if ($clearing ? ! $this->theory->canReturnToTheory($training) : ! $this->theory->theoryOpen($training)) {
+            return back()->withErrors($clearing
+                ? 'Only a training on the waiting list or the priority list, without a mentor, goes back to the Theory stage.'
+                : 'The theory is settled once a training has a mentor; it can no longer be changed.');
         }
         $data = $request->validate([
-            'state' => 'required|in:overridden,not_required,clear',
+            'state' => 'required|in:overridden,clear', // Not required is no longer offered (4 Dec): Pass by override instead
             'scope' => 'nullable|in:training,permanent', // ignored: always permanent
             'reason' => 'required_unless:state,clear|nullable|string|min:3|max:500',
         ]);
@@ -108,6 +111,28 @@ class VatssaTheoryController extends Controller
         ActivityLogService::warning(LogName::Training, 'Theory set to ' . $data['state'] . ' on training ' . $training->id);
 
         return back()->withSuccess(VatssaTrainingMeta::label($data['state']) . '.');
+    }
+
+    /** Take back every extra attempt granted on this training (4 Dec: every override can be undone). */
+    public function revokeAttempts(Training $training, VatssaEnrolment $enrolment): RedirectResponse
+    {
+        $this->authorize('vatssaOverride', $training);
+        $meta = VatssaTrainingMeta::for($training);
+        if ((int) $meta->attempts_granted === 0) {
+            return back()->withErrors('No extra attempts were granted on this training.');
+        }
+        try {
+            foreach ($this->theory->examsFor($training) as $exam) {
+                $enrolment->revokeAttempts($training, $exam);
+            }
+        } catch (VatssaMoodleException $e) {
+            return back()->withErrors('Moodle did not take it: ' . $e->getMessage());
+        }
+        $granted = (int) $meta->attempts_granted;
+        $meta->forceFill(['attempts_granted' => 0])->save();
+        $this->theory->log($training, sprintf('Extra attempts taken back (%d). Attempts already used stay counted.', $granted), Auth::user());
+
+        return back()->withSuccess('Extra attempts taken back.');
     }
 
     public function grantAttempts(Request $request, Training $training, VatssaEnrolment $enrolment, VatssaTrainingMail $mail): RedirectResponse
@@ -138,15 +163,25 @@ class VatssaTheoryController extends Controller
     }
 
     /**
-     * Skip Moodle, or the Discord requirement, for this training.
+     * Skip the Discord requirement for this training. (The Moodle waiver was removed on 3 Dec: staff
+     * use Pass by override or Not required instead.)
      */
     public function requirementOverride(Request $request, Training $training): RedirectResponse
     {
         $this->authorize('vatssaOverride', $training);
-        $data = $request->validate(['what' => 'required|in:moodle,discord', 'reason' => 'required|string|min:3|max:500']);
-        if ($data['what'] === 'moodle' && ! $this->theory->inTheoryStage($training)) {
-            return back()->withErrors('Moodle only matters in the Theory stage.');
+        // Every override can be undone (Daniël, 4 Dec).
+        if ($request->boolean('undo')) {
+            $request->validate(['what' => 'required|in:discord']);
+            $meta = VatssaTrainingMeta::for($training);
+            if (! $meta->discord_override_by) {
+                return back()->withErrors('There is no Discord waiver on this training.');
+            }
+            $meta->forceFill(['discord_override_by' => null, 'discord_override_reason' => null])->save();
+            $this->theory->log($training, 'Discord waiver removed: the student must be on the VATSSA Discord again.', Auth::user());
+
+            return back()->withSuccess('Discord waiver removed.');
         }
+        $data = $request->validate(['what' => 'required|in:discord', 'reason' => 'required|string|min:3|max:500']);
 
         $meta = VatssaTrainingMeta::for($training);
         $meta->forceFill([$data['what'] . '_override_by' => Auth::id(), $data['what'] . '_override_reason' => $data['reason']])->save();
@@ -301,15 +336,29 @@ class VatssaTheoryController extends Controller
 
     private function checkInterestNow(Training $training): RedirectResponse
     {
+        if ($error = self::startActivityCheck($training, Auth::user())) {
+            return back()->withErrors($error);
+        }
+        $deadline = TrainingInterest::where('training_id', $training->id)->latest('id')->value('deadline');
+
+        return back()->withSuccess('Activity check sent. Not answered by ' . \Illuminate\Support\Carbon::parse($deadline)->toEuropeanDate() . ', the training closes.');
+    }
+
+    /**
+     * Send the activity check (the interest email, 14 days to answer). Also used by the Student not
+     * responding request. Null when sent; the reason when not.
+     */
+    public static function startActivityCheck(Training $training, ?\App\Models\User $by): ?string
+    {
         if (! VatssaPipelines::inTraining($training) || ! $training->mentors()->exists()) {
-            return back()->withErrors('An activity check needs a training in progress with a mentor. Nothing was sent.');
+            return 'An activity check needs a training in progress with a mentor. Nothing was sent.';
         }
         if (VatssaTrainingMeta::peek($training)->isPaused($training)) {
-            return back()->withErrors('The training is paused. Check activity once it resumes.');
+            return 'The training is paused. Check activity once it resumes.';
         }
         if (TrainingInterest::where('training_id', $training->id)->whereNull('confirmed_at')->where('expired', InterestStatus::NOT_EXPIRED)
             ->where('deadline', '>', now())->exists()) {
-            return back()->withErrors('An activity check is already waiting for the student\'s answer.');
+            return 'An activity check is already waiting for the student\'s answer.';
         }
 
         $interest = TrainingInterest::create([
@@ -318,9 +367,9 @@ class VatssaTheoryController extends Controller
             'deadline' => now()->addDays(14),
         ]);
         self::sendActivityCheck($training, $interest);
-        $this->theory->log($training, 'Activity check sent (interest email); answer needed by ' . $interest->deadline->toEuropeanDate() . '.', Auth::user());
+        app(VatssaTheory::class)->log($training, 'Activity check sent (interest email); answer needed by ' . $interest->deadline->toEuropeanDate() . '.', $by);
 
-        return back()->withSuccess('Activity check sent. Not answered by ' . $interest->deadline->toEuropeanDate() . ', the training closes.');
+        return null;
     }
 
     /**

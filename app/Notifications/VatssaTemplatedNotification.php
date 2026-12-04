@@ -41,6 +41,13 @@ class VatssaTemplatedNotification extends Notification implements ShouldQueue
                 ->to($notifiable->personalNotificationEmail ?? $notifiable->email, $notifiable->name);
         }
 
+        // The area's own extra text (Email templates page, Extra text per area), as upstream adds it.
+        $field = VatssaMessageTemplates::AREA_TEXT[$this->key] ?? null;
+        $extra = $field ? trim((string) $this->training->area?->{$field}) : '';
+        if ($extra !== '') {
+            array_push($rendered['lines'], ...array_values(array_filter(array_map('trim', preg_split("/\R\s*\R/", $extra)), fn ($l) => $l !== '')));
+        }
+
         $mail = (new TrainingMail($rendered['subject'], $this->training, $rendered['lines'], $this->training->area?->contact, $this->button[0] ?? null, $this->button[1] ?? null))
             ->to($this->training->user->personalNotificationEmail, $this->training->user->name);
 

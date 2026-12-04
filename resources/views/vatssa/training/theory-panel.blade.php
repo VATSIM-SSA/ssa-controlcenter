@@ -77,7 +77,15 @@
                     @if($passed)<span class="vt-pill passed"><i class="fas fa-check"></i>Passed</span>@endif
                 </span>
             </div>
-            @if($attempts->isEmpty())
+            @if(! $passed && ! $vatssaMeta->theoryDone() && $moodleAttempts->where('passed', false)->whereNotNull('score_percent')->count() >= $vatssaPerTraining)
+                <div class="vt-callout danger mb-2 small"><i class="fas fa-circle-xmark"></i><div>
+                    @if($vatssaNotes)<strong>All attempts used.</strong> Grant extra attempts, or close the training.
+                    @else<strong>You have used all {{ $vatssaPerTraining }} attempts at the {{ $exam->rating->name }} theory exam.</strong> Training staff will contact you about what happens next.@endif
+                </div></div>
+            @endif
+            @if($attempts->isEmpty() && $vatssaMeta->theoryDone())
+                <p class="vt-muted small mb-0">No attempts on record: the theory already counts as done.</p>
+            @elseif($attempts->isEmpty())
                 <p class="vt-muted small mb-0">No attempts yet.</p>
             @else
                 <table class="table table-sm vt-table mb-0 small">
@@ -105,7 +113,7 @@
             @endif
         @endforeach
         @if($vatssaExams->isEmpty())
-            <p class="vt-muted small mt-3 mb-0"><i class="fas fa-circle-info"></i> No theory exam is linked to the ratings on this training. It waits until someone marks the theory not required.</p>
+            <p class="vt-muted small mt-3 mb-0"><i class="fas fa-circle-info"></i> No theory exam is linked to the ratings on this training. It waits until staff use Pass by override.</p>
         @endif
 
         @if($vatssaEmails->isNotEmpty())

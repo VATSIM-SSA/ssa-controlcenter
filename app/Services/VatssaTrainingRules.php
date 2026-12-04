@@ -13,16 +13,25 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 /**
- * VATSSA: which training a member can have (Daniël, 27 Nov). Checked on apply, on staff
- * create and on edit while VATSSA_THEORY_STAGE is on, and used by the forms to offer only
- * what is possible.
+ * VATSSA: which training a member can have (Daniël, 3 Dec, replacing 27 Nov). Checked on apply,
+ * on staff create and on edit while VATSSA_THEORY_STAGE is on, and used by the forms to offer
+ * only what is possible. Suspended and inactive VATSIM accounts can have no training at all.
  *
- * - Standard / Fast-track: VATSSA members, a rating above the current one, and active on the
- *   roster unless the training is for S1.
- * - Refresh: the current rating only, for a VATSSA member who is not active on the roster.
- * - Familiarisation: the current rating only, for a controller from another division.
- * - Transfer: the current rating only, for a controller whose division is now VATSSA.
+ * Who:
+ * - Standard: a VATSSA member. OBS can train S1; from S1 up the member must be active on the
+ *   roster, and a training above S1 needs the area's hours on the current rating.
+ * - Fast-track: a VATSSA member. Nothing else.
+ * - Refresh: a VATSSA member who is not active on the roster and is not OBS. No hours.
+ * - Familiarisation: a controller from another division, S3 or higher.
+ * - Transfer: anyone not active on the roster, in VATSSA or not.
  * - FSS endorsement: a C1 or higher who is active on the roster (any division).
+ *
+ * Which rating (VATSSA trains S1 to C1):
+ * - Standard: the next one (OBS to S1, S1 to S2, S2 to S3, S3 to C1). Not for C1 or C3.
+ *   I1, I3, SUP and ADM may pick any.
+ * - Refresh: the current one; C3 refreshes C1; I1, I3, SUP and ADM may pick any.
+ * - Familiarisation: S3 or C1 only. An S3 does S3, a C1 or C3 does C1; I1 and above pick either.
+ * - Fast-track and Transfer: any.
  */
 class VatssaTrainingRules
 {
@@ -36,6 +45,8 @@ class VatssaTrainingRules
 
     public const FAMILIARISATION = 5;
 
+    public const TYPE_NAMES = [self::STANDARD => 'Standard', self::REFRESH => 'Refresh', self::TRANSFER => 'Transfer', self::FAST_TRACK => 'Fast-track', self::FAMILIARISATION => 'Familiarisation'];
+
     /**
      * Refresh, Transfer and Familiarisation finish on the mentor's OK; a checkout is optional
      * (Daniël, 30 Nov). They train the rating the member already holds, so there is no solo
@@ -45,6 +56,12 @@ class VatssaTrainingRules
     public static function mentorFinishes(Training $training): bool
     {
         return in_array((int) $training->type, [self::REFRESH, self::TRANSFER, self::FAMILIARISATION], true) || self::isFss($training);
+    }
+
+    /** What the optional last session is called: an Operational Training Session for FSS, a checkout otherwise. */
+    public static function checkoutName(Training $training): string
+    {
+        return self::isFss($training) ? 'Operational Training Session' : 'checkout';
     }
 
     /** An FSS endorsement training: its only rating is the FSS endorsement. */
@@ -62,8 +79,10 @@ class VatssaTrainingRules
      */
     public static function soloAllowed(Training $training): bool
     {
+        // Not on leave either: a pause ends the solo (3 Dec).
         return VatssaPipelines::inTraining($training) && $training->mentors->isNotEmpty()
-            && ! self::mentorFinishes($training) && VatssaPipelines::of($training) !== 'S1';
+            && ! self::mentorFinishes($training) && VatssaPipelines::of($training) !== 'S1'
+            && ! \App\Models\VatssaTrainingMeta::peek($training)->isPaused($training);
     }
 
     /**
@@ -74,11 +93,14 @@ class VatssaTrainingRules
     public static function problem(User $user, int $type, Collection $ratings, ?int $areaId = null): ?string
     {
         $current = self::current($user);
-        $trainable = self::trainable($user);
         $vatsim = $ratings->filter(fn ($r) => $r->vatsim_rating !== null);
         $endorsements = $ratings->filter(fn ($r) => $r->vatsim_rating === null);
         $member = $user->isMember();
         $active = (bool) $user->isAtcActive();
+
+        if (in_array($current, [VatsimRating::SUS, VatsimRating::INA], true)) {
+            return 'This VATSIM account is ' . ($current === VatsimRating::SUS ? 'suspended' : 'inactive') . '. No training can be created for it.';
+        }
 
         // Endorsements (Daniël, 29 Nov): the area's minimum rating for that endorsement, and an active
         // place on the roster. FSS keeps its own floor of C1. Bundled with a new rating (upstream's
@@ -97,69 +119,47 @@ class VatssaTrainingRules
             }
         }
 
-        $onlyCurrent = fn (string $kind) => $vatsim->count() === 1 && $vatsim->first()->vatsim_rating === $trainable
-            ? null
-            : $kind . ' training is for ' . $trainable->name . ' only' . ($trainable !== $current ? ' (the member holds ' . $current->name . '; VATSSA trains up to C1)' : ', the member\'s current rating') . '.';
+        $name = self::TYPE_NAMES[$type] ?? 'This';
+        if ($vatsim->isEmpty()) {
+            return null; // an endorsement-only training: the endorsement rules above apply
+        }
 
-        switch ($type) {
-            case self::STANDARD:
-            case self::FAST_TRACK:
-                if ($vatsim->isEmpty()) {
-                    return null; // an endorsement-only training: the endorsement rules above apply
-                }
-                if (! $member) {
-                    return 'Standard training is for VATSSA members. A controller from another division gets a Familiarisation training.';
-                }
-                if ($vatsim->contains(fn ($r) => $r->vatsim_rating->isGreaterThan(VatsimRating::C1))) {
-                    return 'VATSSA trains up to C1.';
-                }
-                if ($vatsim->contains(fn ($r) => ! $r->vatsim_rating->isGreaterThan($current))) {
-                    return 'Standard training is for a rating above the member\'s current ' . $current->name . '. For the current rating use Refresh.';
-                }
-                if (! $vatsim->every(fn ($r) => $r->vatsim_rating === VatsimRating::S1) && ! $active) {
-                    return 'The member is not active on the roster. Above S1, Standard training needs an active controller; an inactive one gets a Refresh training first.';
-                }
+        $who = self::whoProblem($type, $current, $member, $active);
+        if ($who !== null) {
+            return $who;
+        }
 
-                return null;
+        // Which ratings this type may train for this member.
+        $allowed = self::allowedRatings($type, $current);
+        if ($allowed === []) {
+            return $name . ' training is not possible for a ' . $current->name . '.';
+        }
+        if ($vatsim->contains(fn ($r) => ! in_array($r->vatsim_rating, $allowed, true))) {
+            return $name . ' training for a ' . $current->name . ' is for ' . implode(' or ', array_map(fn ($v) => $v->name, $allowed)) . ' only.';
+        }
 
-            case self::REFRESH:
-                if (! $member) {
-                    return 'Refresh training is for VATSSA members. A controller from another division gets a Familiarisation training.';
-                }
-                if (! $current->isGreaterThanOrEqual(VatsimRating::S1)) {
-                    return 'There is nothing to refresh: the member has no controller rating.';
-                }
-                if ($active) {
-                    return 'The member is active on the roster, so a Refresh training is not needed.';
-                }
-
-                return $onlyCurrent('Refresh');
-
-            case self::FAMILIARISATION:
-                if ($member) {
-                    return 'Familiarisation is for controllers from another division. A VATSSA member gets Standard or Refresh training.';
-                }
-                if (! $current->isGreaterThanOrEqual(VatsimRating::S1)) {
-                    return 'Familiarisation needs a controller rating.';
-                }
-                if ($vatsim->isNotEmpty() && ($covered = self::visitingCovers($user)) && $covered->isGreaterThanOrEqual($vatsim->first()->vatsim_rating)) {
-                    return 'The member already has a visiting endorsement up to ' . $covered->name . '. Familiarisation is only for a rating above it.';
-                }
-
-                return $onlyCurrent('Familiarisation');
-
-            case self::TRANSFER:
-                if (! $member) {
-                    return 'Transfer training is for controllers who have transferred to VATSSA; this member\'s division is not VATSSA yet.';
-                }
-                if (! $current->isGreaterThanOrEqual(VatsimRating::S1)) {
-                    return 'Transfer training needs a controller rating.';
-                }
-
-                return $onlyCurrent('Transfer');
+        if ($type === self::FAMILIARISATION && ($covered = self::visitingCovers($user)) && $vatsim->every(fn ($r) => $covered->isGreaterThanOrEqual($r->vatsim_rating))) {
+            return 'The member already has a visiting endorsement up to ' . $covered->name . '. Familiarisation is only for a rating above it.';
         }
 
         return null;
+    }
+
+    /** Whether this member may have this type at all, whatever the rating; the reason when not. */
+    public static function whoProblem(int $type, VatsimRating $current, bool $member, bool $active): ?string
+    {
+        return match ($type) {
+            self::STANDARD => ! $member ? 'Standard training is for VATSSA members. A controller from another division gets a Familiarisation training.'
+                : ($current->isGreaterThan(VatsimRating::OBS) && ! $active ? 'The member is not active on the roster. Standard training from S1 up needs an active controller; an inactive one gets a Refresh training first.' : null),
+            self::FAST_TRACK => ! $member ? 'Fast-track training is for VATSSA members.' : null,
+            self::REFRESH => ! $member ? 'Refresh training is for VATSSA members. A controller from another division gets a Familiarisation training.'
+                : ($current === VatsimRating::OBS ? 'There is nothing to refresh: the member has no controller rating.'
+                : ($active ? 'The member is active on the roster, so a Refresh training is not needed.' : null)),
+            self::FAMILIARISATION => $member ? 'Familiarisation is for controllers from another division. A VATSSA member gets Standard or Refresh training.'
+                : ($current->isLessThan(VatsimRating::S3) ? 'Familiarisation needs an S3 rating or higher.' : null),
+            self::TRANSFER => $active ? 'The member is active on the roster, so a Transfer training is not needed.' : null,
+            default => null,
+        };
     }
 
     /**
@@ -170,22 +170,45 @@ class VatssaTrainingRules
      */
     public static function options(User $user): array
     {
-        $ratingFor = fn (VatsimRating $v) => Rating::where('vatsim_rating', $v->value)->first();
         $current = self::current($user);
-        $next = $current->isLessThan(VatsimRating::C1)
-            ? collect(VatsimRating::cases())->first(fn ($v) => $v->value > $current->value && $v->value >= VatsimRating::S1->value)
-            : null;
-        $nextRating = $next ? $ratingFor($next) : null;
-        $currentRating = self::trainable($user)->isGreaterThanOrEqual(VatsimRating::S1) ? $ratingFor(self::trainable($user)) : null;
-
         $out = [];
-        foreach ([self::STANDARD => $nextRating, self::FAST_TRACK => $nextRating, self::REFRESH => $currentRating, self::FAMILIARISATION => $currentRating, self::TRANSFER => $currentRating] as $type => $rating) {
-            $why = $rating ? self::problem($user, $type, collect([$rating]))
-                : (in_array($type, [self::STANDARD, self::FAST_TRACK], true) ? 'The member already holds ' . $current->name . '; VATSSA trains up to C1.' : 'The member has no controller rating.');
-            $out[$type] = ['ok' => $why === null, 'rating' => $rating?->name, 'why' => $why];
+        foreach ([self::STANDARD, self::FAST_TRACK, self::REFRESH, self::FAMILIARISATION, self::TRANSFER] as $type) {
+            $allowed = in_array($current, [VatsimRating::SUS, VatsimRating::INA], true) ? [] : self::allowedRatings($type, $current);
+            $ratings = Rating::whereIn('vatsim_rating', array_map(fn ($v) => $v->value, $allowed))->orderBy('id')->get()->unique(fn ($r) => $r->vatsim_rating->value)->sortBy(fn ($r) => $r->vatsim_rating->value)->values();
+            $why = in_array($current, [VatsimRating::SUS, VatsimRating::INA], true)
+                ? self::problem($user, $type, collect())
+                : (self::whoProblem($type, $current, $user->isMember(), (bool) $user->isAtcActive())
+                    ?? ($ratings->isEmpty() ? self::TYPE_NAMES[$type] . ' training is not possible for a ' . $current->name . '.' : self::problem($user, $type, $ratings->take(1))));
+            $out[$type] = ['ok' => $why === null, 'rating' => $ratings->pluck('name')->implode(' or ') ?: null, 'why' => $why];
         }
 
         return $out;
+    }
+
+    /**
+     * The VATSIM ratings a type may train for a member holding $current (Daniël, 3 Dec). VATSSA trains S1 to C1.
+     *
+     * @return array<int, VatsimRating>
+     */
+    public static function allowedRatings(int $type, VatsimRating $current): array
+    {
+        $all = [VatsimRating::S1, VatsimRating::S2, VatsimRating::S3, VatsimRating::C1];
+        $staff = $current->isGreaterThanOrEqual(VatsimRating::I1); // I1, I3, SUP, ADM
+
+        return match ($type) {
+            self::STANDARD => $staff ? $all : match ($current) {
+                VatsimRating::OBS => [VatsimRating::S1], VatsimRating::S1 => [VatsimRating::S2],
+                VatsimRating::S2 => [VatsimRating::S3], VatsimRating::S3 => [VatsimRating::C1], default => [],
+            },
+            self::REFRESH => $staff ? $all : match ($current) {
+                VatsimRating::S1, VatsimRating::S2, VatsimRating::S3, VatsimRating::C1 => [$current], VatsimRating::C3 => [VatsimRating::C1], default => [],
+            },
+            self::FAMILIARISATION => $staff ? [VatsimRating::S3, VatsimRating::C1] : match ($current) {
+                VatsimRating::S3 => [VatsimRating::S3], VatsimRating::C1, VatsimRating::C3 => [VatsimRating::C1], default => [],
+            },
+            self::FAST_TRACK, self::TRANSFER => $all,
+            default => [],
+        };
     }
 
     /**

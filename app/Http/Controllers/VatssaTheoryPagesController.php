@@ -29,32 +29,43 @@ use Illuminate\View\View;
  */
 class VatssaTheoryPagesController extends Controller
 {
-    public function myTraining(VatssaTheory $theory, VatssaWaitEstimates $estimates): View
+    public function myTraining(): View|\Illuminate\Http\RedirectResponse
     {
         abort_unless(VatssaTheoryStage::on(), 404); // the page describes the theory stage
         $user = Auth::user();
-        $training = Training::where('user_id', $user->id)->where('status', '>=', TrainingStatus::IN_QUEUE->value)
-            ->with(['area', 'ratings', 'mentors'])->latest('id')->first();
+        $training = Training::where('user_id', $user->id)->where('status', '>=', TrainingStatus::IN_QUEUE->value)->latest('id')->first();
+        if ($training) {
+            return redirect()->route('training.show', $training->id); // one page for the student's training (4 Dec)
+        }
+        $examFor = Training::where('user_id', $user->id)->where('status', TrainingStatus::COMPLETED->value)
+            ->where('closed_at', '>=', today())->with(['area', 'ratings', 'mentors'])->latest('id')->first();
 
-        $meta = $training ? VatssaTrainingMeta::peek($training) : null;
-        $exams = $training ? $theory->examsFor($training) : collect();
-        $results = VatssaTheoryResult::where('user_id', $user->id)->with('rating')->orderByDesc('finished_at')->get();
-        $emails = VatssaEmailLog::where('user_id', $user->id)->where('category', 'training')->orderByDesc('sent_at')->limit(50)->get();
-        $wait = $training ? $estimates->describe($training) : null;
-        $queuePlace = $training && Facade::get('vatssaShowQueuePlace', false)
-            ? VatssaPipelines::position($training)[0] ?? null
-            : null;
+        return view('vatssa.training.my-training', ['passedToday' => $examFor ? $this->journey($examFor)['passedToday'] : null]);
+    }
+
+    /**
+     * What the student's own training page shows on top (the steps and what to do now) and the emails sent to them.
+     *
+     * @return array<string, mixed>
+     */
+    public function journey(Training $training): array
+    {
+        $training->loadMissing(['area', 'ratings', 'mentors']);
+        $meta = VatssaTrainingMeta::peek($training);
+        $exams = app(VatssaTheory::class)->examsFor($training);
+        $results = VatssaTheoryResult::where('user_id', $training->user_id)->with('rating')->orderByDesc('finished_at')->get();
+        $emails = VatssaEmailLog::where('user_id', $training->user_id)->where('category', 'training')->orderByDesc('sent_at')->limit(50)->get();
+        $wait = $training->status->isOpen() ? app(VatssaWaitEstimates::class)->describe($training) : null;
+        $queuePlace = Facade::get('vatssaShowQueuePlace', false) ? VatssaPipelines::position($training)[0] ?? null : null;
 
         // The practical exam: a pass today is congratulated (also once the training is completed), a fail
         // explains what happens next (Daniël, 2 Dec).
-        $examFor = $training ?? Training::where('user_id', $user->id)->where('status', TrainingStatus::COMPLETED->value)
-            ->where('closed_at', '>=', today())->with(['area', 'ratings', 'mentors'])->latest('id')->first();
-        $lastExam = $examFor ? TrainingExamination::where('training_id', $examFor->id)->latest('id')->first() : null;
+        $lastExam = TrainingExamination::where('training_id', $training->id)->latest('id')->first();
         $passedToday = $lastExam && strtoupper((string) $lastExam->result) === 'PASSED'
-            && Carbon::parse($lastExam->examination_date)->isToday() && ! VatssaTrainingRules::mentorFinishes($examFor) ? $examFor : null;
-        $failedExam = $training && $lastExam && strtoupper((string) $lastExam->result) === 'FAILED' && VatssaPipelines::inTraining($training);
+            && Carbon::parse($lastExam->examination_date)->isToday() && ! VatssaTrainingRules::mentorFinishes($training) ? $training : null;
+        $failedExam = $lastExam && strtoupper((string) $lastExam->result) === 'FAILED' && VatssaPipelines::inTraining($training);
 
-        return view('vatssa.training.my-training', compact('training', 'meta', 'exams', 'results', 'emails', 'wait', 'queuePlace', 'passedToday', 'failedExam'));
+        return compact('training', 'meta', 'exams', 'results', 'emails', 'wait', 'queuePlace', 'passedToday', 'failedExam');
     }
 
     /**
@@ -65,6 +76,58 @@ class VatssaTheoryPagesController extends Controller
         abort_unless(Auth::user()->can('create', Training::class), 403);
 
         return response()->json(VatssaTrainingRules::options($user));
+    }
+
+    /**
+     * Reports → Pipeline overview (3 Dec): where every open training stands today, per pipeline, all areas.
+     */
+    public function pipeline(): View
+    {
+        abort_unless(Auth::user()->hasPermission('training.statistics.view'), 403);
+
+        $open = Training::where('status', '>=', TrainingStatus::IN_QUEUE->value)->with(['ratings', 'mentors'])->get();
+        $metas = VatssaTrainingMeta::peekMany($open);
+        $soloUsers = \App\Models\Endorsement::where('type', 'SOLO')->where('revoked', false)->where('expired', false)
+            ->where(fn ($q) => $q->whereNull('valid_to')->orWhere('valid_to', '>', now()))->pluck('user_id')->flip();
+        $checks = \App\Models\TrainingInterest::whereIn('training_id', $open->pluck('id'))->whereNull('confirmed_at')
+            ->where('expired', \App\Helpers\InterestStatus::NOT_EXPIRED)->pluck('training_id')->flip();
+        $tasks = \App\Models\VatssaRequest::open()->whereIn('training_id', $open->pluck('id'))->get()->groupBy('training_id');
+
+        $blank = ['theory' => 0, 'waiting' => 0, 'priority' => 0, 'training' => 0, 'mentoring' => 0, 'leave' => 0, 'checks' => 0,
+            'exam' => 0, 'solos' => 0, 'tasks' => 0, 'longest' => null];
+        $rows = array_fill_keys(VatssaPipelines::ALL, $blank);
+        foreach ($open as $t) {
+            $m = $metas[$t->id];
+            $row = &$rows[VatssaPipelines::of($t)];
+            $row['tasks'] += $tasks->get($t->id)?->count() ?? 0;
+            if (VatssaPipelines::isWaiting($t) && ! $m->theoryDone()) {
+                $row['theory']++;
+            } elseif (VatssaPipelines::isPriority($t, $m)) {
+                $row['priority']++;
+            } elseif (VatssaPipelines::isWaiting($t)) {
+                $row['waiting']++;
+                $days = (int) VatssaPipelines::since($t, $m)->diffInDays(now(), true);
+                $row['longest'] = max($row['longest'] ?? 0, $days);
+            } elseif ($t->status === TrainingStatus::AWAITING_EXAM) {
+                $row['exam']++;
+                $row['solos'] += $soloUsers->has($t->user_id) ? 1 : 0;
+            } elseif ($t->status === TrainingStatus::ACTIVE_TRAINING) {
+                $row['training']++;
+                $m->isPaused($t) ? $row['leave']++ : ($t->mentors->isNotEmpty() ? $row['mentoring']++ : null);
+                $row['checks'] += $checks->has($t->id) ? 1 : 0;
+                $row['solos'] += $soloUsers->has($t->user_id) ? 1 : 0;
+            }
+            unset($row);
+        }
+        $total = $blank;
+        foreach ($rows as $row) {
+            foreach ($row as $k => $v) {
+                $total[$k] = $k === 'longest' ? max($total[$k] ?? 0, $v ?? 0) : $total[$k] + $v;
+            }
+        }
+        $overdue = \App\Models\VatssaRequest::open()->where('created_at', '<', now()->subWeek())->count();
+
+        return view('vatssa.training.pipeline', compact('rows', 'total', 'overdue'));
     }
 
     public function stats(Request $request): View

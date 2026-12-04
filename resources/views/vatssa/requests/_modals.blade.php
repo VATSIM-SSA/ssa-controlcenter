@@ -1,6 +1,6 @@
 {{-- VATSSA: the dialog behind each request chip: what was asked, what Done does, and Done or Decline (with a reason). Pass $requests. --}}
 @can('vatssaRequests')
-    @foreach($requests as $r)
+    @foreach($requests->filter(fn ($r) => Auth::user()->can('vatssaHandleRequest', $r)) as $r)
         <div class="modal fade vt-modal text-start" id="vtRqDone{{ $r->id }}" tabindex="-1" aria-hidden="true">
             <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
                 <div class="modal-header">
@@ -22,6 +22,7 @@
                         </div>
                     @endif
                     @if($r->type === 'close')
+                        <p class="small text-warning mb-2"><i class="fas fa-triangle-exclamation"></i> {{ \App\Services\VatssaTheoryStage::closeWarning($r->training) }}</p>
                         @can('update', $r->training)
                             <label class="form-label fw-semibold" for="vtRqClose{{ $r->id }}">Reason the student will see</label>
                             <input type="text" class="form-control mb-3" id="vtRqClose{{ $r->id }}" form="vtRqDoneForm{{ $r->id }}" name="closed_reason" minlength="3" maxlength="65" required placeholder="For example: no reply for 30 days">
@@ -39,7 +40,8 @@
                 <div class="modal-footer">
                     <a href="{{ route('training.show', $r->training_id) }}" class="btn btn-link me-auto">Open training</a>
                     <button type="button" class="btn btn-outline-danger" data-bs-toggle="collapse" data-bs-target="#vtRqDeclineForm{{ $r->id }}">Decline…</button>
-                    @php [$rqGo, $rqGoIcon] = ['loa' => ['Pause training', 'fa-pause'], 'close' => ['Close training', 'fa-xmark'], 'complete_ok' => ['Complete training', 'fa-check']][$r->type] ?? ['Done', 'fa-check']; @endphp
+                    @php [$rqGo, $rqGoIcon] = ['loa' => ['Pause training', 'fa-pause'], 'close' => ['Close training', 'fa-xmark'], 'complete_ok' => ['Complete training', 'fa-check'], 'no_show' => ['Mark seen', 'fa-eye'], 'exam_result' => [str_starts_with((string) $r->message, \App\Models\VatssaRequest::EXAM_FAILED) ? 'Back to Active training' : 'Done', 'fa-check'], 'not_responding' => ['Send activity check', 'fa-envelope-circle-check'],
+                        'exam_ready' => [$r->training && \App\Services\VatssaTrainingRules::mentorFinishes($r->training) ? 'Mark ready for the ' . \App\Services\VatssaTrainingRules::checkoutName($r->training) : 'Mark student ready for exam', 'fa-flag-checkered']][$r->type] ?? ['Done', 'fa-check']; @endphp
                     @if($r->type === 'solo')
                         {{-- No Done: the request closes by itself once the solo is issued (2 Dec). --}}
                         @can('create', [\App\Models\Endorsement::class, 'SOLO'])

@@ -2,19 +2,20 @@
      $needs (pipeline => trainings on the priority list) and $actions (pipeline => open requests): either one shows a dot, with the numbers on hover. The choice is remembered in this browser and shared
      by every page with these tabs. Pages filter their rows with window.vtPipelineTabs(onChange), which returns the
      current pipeline ('' for All) and calls onChange whenever it changes. --}}
-<ul class="nav nav-tabs vt-pipetabs mb-3" id="vtPipes">
-    <li class="nav-item"><button type="button" class="nav-link active" data-group="">All <span class="count">{{ array_sum($counts) }}</span></button></li>
+{{-- Option A (Daniël, 4 Dec): one segmented control; the selected pipeline is solid teal, every count grey.
+     What needs doing (priority list, actions) is in the tooltip. --}}
+<div class="vt-seg mb-3" id="vtPipes" role="tablist">
+    <button type="button" class="active" data-group="">All <i>{{ array_sum($counts) }}</i></button>
     @foreach(\App\Services\VatssaPipelines::ALL as $ptGroup)
-        <li class="nav-item"><button type="button" class="nav-link" data-group="{{ $ptGroup }}">{{ $ptGroup }} <span class="count">{{ $counts[$ptGroup] ?? 0 }}</span>
-            @php
-                $ptWhy = implode(', ', array_filter([
-                    ($needs[$ptGroup] ?? 0) ? $needs[$ptGroup] . ' on the priority list' : null,
-                    ($actions[$ptGroup] ?? 0) ? $actions[$ptGroup] . ' action needed' : null,
-                ]));
-            @endphp
-            @if($ptWhy)<span class="dot" title="{{ $ptWhy }}"><span class="visually-hidden">{{ $ptWhy }}</span></span>@endif</button></li>
+        @php
+            $ptWhy = implode(', ', array_filter([
+                ($needs[$ptGroup] ?? 0) ? $needs[$ptGroup] . ' on the priority list' : null,
+                ($actions[$ptGroup] ?? 0) ? $actions[$ptGroup] . ' action needed' : null,
+            ]));
+        @endphp
+        <button type="button" data-group="{{ $ptGroup }}" @if($ptWhy) title="{{ $ptWhy }}" @endif>{{ $ptGroup }} <i>{{ $counts[$ptGroup] ?? 0 }}</i>@if($ptWhy)<span class="visually-hidden">{{ $ptWhy }}</span>@endif</button>
     @endforeach
-</ul>
+</div>
 @once
 <script>
 window.vtPipelineTabs = function (onChange) {

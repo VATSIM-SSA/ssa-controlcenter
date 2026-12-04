@@ -137,7 +137,7 @@ class VatssaTrainingFormGuard
                 // Hours, for trainings staff create (a student's own application is checked by upstream).
                 // training.override may create it anyway, with a reason that goes on the timeline.
                 if ($name === 'training.store' && ! $request->filled('training_level') && $areaId
-                    && in_array($type, [VatssaTrainingRules::STANDARD, VatssaTrainingRules::FAST_TRACK], true)
+                    && $type === VatssaTrainingRules::STANDARD && $ratings->contains(fn ($r) => $r->vatsim_rating?->isGreaterThan(\App\Helpers\VatsimRating::S1))
                     && ($hours = VatssaTrainingRules::hoursProblem($subject, $ratings, $areaId)) !== null) {
                     $reason = trim((string) $request->input('hoursOverrideReason'));
                     if (! ($request->boolean('hoursOverride') && $user->hasPermission('training.override') && mb_strlen($reason) >= 3)) {
@@ -147,15 +147,6 @@ class VatssaTrainingFormGuard
                 }
             }
             if ($name === 'training.store') {
-                // Waive Moodle from the start (training.override): saved before enrolment is queued.
-                if ($request->boolean('moodleOverride') && ! $request->filled('training_level') && $user->hasPermission('training.override')) {
-                    $reason = trim((string) $request->input('moodleOverrideReason'));
-                    if (mb_strlen($reason) < 3) {
-                        return back()->withInput()->withErrors(['moodleOverrideReason' => 'The Moodle override needs a reason.']);
-                    }
-                    VatssaTheoryStage::$pendingMoodleOverride = ['by' => $user->id, 'reason' => mb_substr($reason, 0, 500)];
-                }
-
                 return $next($request);
             }
         }

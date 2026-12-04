@@ -24,9 +24,12 @@ class NotificationController extends Controller
      *
      * @throws AuthorizationException
      */
-    public function index($filterArea = 1)
+    public function index($filterArea = null)
     {
         $this->authorize('viewTemplates', Notification::class);
+
+        // VATSSA: the extra text per area lives on the Email templates page, with every other email text.
+        return redirect()->route('vatssa.admin.templates', $filterArea ? ['area' => $filterArea] : []);
 
         $areas = Area::all();
         $currentArea = Area::find($filterArea);

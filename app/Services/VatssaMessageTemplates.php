@@ -21,11 +21,6 @@ class VatssaMessageTemplates
             'subject' => 'Training request received',
             'body' => "Thank you for your training request for {rating} in {area}.\n\n{moodle_step}\n\nHow it works: first you complete the theory course and exam, at your own pace. You are not on the waiting list for a mentor yet: you join it only once your theory is complete (it can take up to an hour after your pass before Control Center shows it). The current average wait for a mentor for {rating}, counted from then, is {wait}.\n\nEvery 30 days we email you to ask whether you are still interested. Please answer each one, or your request is closed.",
         ],
-        'request_received_waived' => [
-            'label' => 'Request received, Moodle waived',
-            'subject' => 'Training request received',
-            'body' => "Thank you for your training request for {rating} in {area}. Training staff will contact you about your theory.\n\nEvery 30 days we email you to ask whether you are still interested. Please answer each one, or your request is closed.",
-        ],
         'enrolled_direct' => [
             'label' => 'Enrolled, straight to the exam (Refresh, Transfer, Fast-track, Familiarisation)',
             'subject' => 'You can go straight to the theory exam',
@@ -61,10 +56,16 @@ class VatssaMessageTemplates
             'subject' => 'Theory complete: you are on the waiting list',
             'body' => "Your theory for {rating} is complete. You are now on the waiting list for a mentor.\n\nThe current average wait for a mentor for {rating} is {wait}. We will email you when a mentor is assigned.",
         ],
+        // Daniël, 4 Dec: an override undone tells the student, when it sends them back to the Theory stage.
+        'theory_reopened' => [
+            'label' => 'Theory override removed: back to the Theory stage',
+            'subject' => 'Your theory is no longer marked complete',
+            'body' => "Your {rating} theory is no longer marked as complete, so you are back in the Theory stage and no longer on the waiting list for a mentor.\n\nComplete the theory course and pass the exam on the training platform: {course_link}\n\nYou join the waiting list again once you pass. The day you pass becomes your place in the queue.",
+        ],
         'mentor_changed' => [
             'label' => 'Mentor no longer available',
             'subject' => 'Your mentor has changed',
-            'body' => "Your mentor is no longer available. Your progress is kept: your reports and status stay as they are.\n\nYou are on the priority list: you get the next free {rating} mentor before anyone on the waiting list. We will email you when one is assigned.",
+            'body' => "Your mentor is no longer available. Your progress is kept: your reports and status stay as they are.\n\nYou are on the {rating} priority list, ahead of everyone on the waiting list. We will email you when a mentor is assigned.",
         ],
         'paused' => [
             'label' => 'Training paused',
@@ -74,7 +75,7 @@ class VatssaMessageTemplates
         'mentor_changed_paused' => [
             'label' => 'Mentor no longer available, while paused',
             'subject' => 'Your mentor has changed',
-            'body' => "Your mentor is no longer available. Your progress is kept: your reports and status stay as they are.\n\nYour training is paused until {pause_until}. When it ends, you go on the priority list for the next free mentor.",
+            'body' => "Your mentor is no longer available. Your progress is kept: your reports and status stay as they are.\n\nYour training is paused until {pause_until}. When it ends, you go on the priority list, ahead of everyone on the waiting list.",
         ],
         'resumed' => [
             'label' => 'Training resumed',
@@ -85,6 +86,12 @@ class VatssaMessageTemplates
             'label' => 'To the mentor: no longer mentoring this student',
             'subject' => 'You are no longer mentoring {student}',
             'body' => "You are no longer the mentor for {student}'s {rating} training.\n\nReason: {reason}\n\nThank you for your work with them. Nothing else is needed from you.",
+        ],
+        // Daniël, 4 Dec: the mentor hears about a new student too, not only the student about the mentor.
+        'mentor_new_student' => [
+            'label' => 'To the mentor: new student assigned',
+            'subject' => 'Your new student: {student}',
+            'body' => "You are now the mentor for {student}'s {rating} {type} training in {area}.\n\nPlease get in touch with them on the VATSSA Discord to plan the first session. Their training page has their details, theory results and the timeline.",
         ],
         'student_paused' => [
             'label' => 'To the mentor: student paused',
@@ -106,6 +113,17 @@ class VatssaMessageTemplates
     /**
      * Text dropped into {moodle_step} of the first email.
      */
+    /** Upstream's extra text per area, the area field each goes in. */
+    public const AREA_FIELDS = ['template_newreq', 'template_newmentor', 'template_pretraining'];
+
+    /** Which area text is added under which student email (upstream's request, mentor and pre-training emails). */
+    public const AREA_TEXT = [
+        'request_received' => 'template_newreq',
+        'mentor_assigned' => 'template_newmentor',
+        'theory_passed' => 'template_pretraining',
+        'theory_already_passed' => 'template_pretraining',
+    ];
+
     public const MOODLE_STEP_ACCOUNT = 'We are enrolling you in the theory course now. You will get a second email as soon as you are enrolled.';
 
     public const MOODLE_STEP_WAIVED = 'You do not need an account on our training platform for this training. Training staff will contact you about your theory.';

@@ -15,6 +15,7 @@ use App\Models\TrainingActivity;
 use App\Models\TrainingExamination;
 use App\Models\TrainingReport;
 use App\Models\User;
+use App\Models\VatssaQueueDateChange;
 use App\Models\VatssaRequest;
 use App\Models\VatssaTrainingMeta;
 use App\Notifications\TrainingCreatedNotification;
@@ -47,9 +48,6 @@ class VatssaTheoryStage
 {
     /** Discord override chosen on the staff create form, applied once the training exists. */
     public static ?array $pendingDiscordOverride = null;
-
-    /** Moodle override chosen on the staff create form (VatssaTrainingFormGuard). */
-    public static ?array $pendingMoodleOverride = null;
 
     /** Set by VatssaTrainingFormGuard when staff create a training below the hour requirement. */
     public static ?array $pendingHoursOverride = null;
@@ -114,6 +112,8 @@ class VatssaTheoryStage
             // Without a mentor (priority waiting list after Mentor lost) nobody can judge exam readiness.
             $training->status === TrainingStatus::ACTIVE_TRAINING => match (true) {
                 $training->mentors->isEmpty() => [$closed],
+                // On leave: nothing moves on until it resumes (3 Dec).
+                VatssaTrainingMeta::peek($training)->isPaused($training) => [$closed],
                 self::canComplete($training, whole: true) => [TrainingStatus::COMPLETED, TrainingStatus::AWAITING_EXAM, $closed],
                 default => [TrainingStatus::AWAITING_EXAM, $closed],
             },
@@ -170,8 +170,9 @@ class VatssaTheoryStage
      */
     public static function canComplete(Training $training, bool $whole): bool
     {
-        if (VatssaTrainingRules::mentorFinishes($training) && VatssaPipelines::inTraining($training) && $training->mentors->isNotEmpty()
-            && self::mentorSaidReady($training)) {
+        // Refresh, Transfer, Familiarisation and FSS need no checkout or exam (Daniël, 4 Dec): staff complete them
+        // directly, usually once the mentor says the student is ready.
+        if (VatssaTrainingRules::mentorFinishes($training) && VatssaPipelines::inTraining($training) && $training->mentors->isNotEmpty()) {
             return true;
         }
 
@@ -198,14 +199,15 @@ class VatssaTheoryStage
         $lastResult = $mentorFinishes ? TrainingExamination::where('training_id', $training->id)->latest('id')->value('result') : null;
 
         return array_map(fn (TrainingStatus $to) => ['to' => $to] + match (true) {
-            $mentorFinishes && $to === TrainingStatus::AWAITING_EXAM => ['key' => 'Ready', 'label' => 'Arrange a checkout', 'icon' => 'fa-flag-checkered', 'tone' => 'primary',
-                'text' => 'Optional. The training moves to Awaiting exam while you arrange the checkout with the student.'],
+            $mentorFinishes && $to === TrainingStatus::AWAITING_EXAM => ['key' => 'Ready', 'label' => VatssaTrainingRules::isFss($training) ? 'Arrange an Operational Training Session' : 'Arrange a checkout', 'icon' => 'fa-flag-checkered', 'tone' => 'primary',
+                'text' => 'Rarely needed: this training can be completed without one. The training moves to Awaiting exam while you arrange the ' . VatssaTrainingRules::checkoutName($training) . ' with the student.'],
             $mentorFinishes && $to === TrainingStatus::ACTIVE_TRAINING => ['key' => 'Unready', 'label' => 'Back to Active training', 'icon' => 'fa-rotate-left', 'tone' => 'warning',
                 'text' => 'Back to Active training with the same mentor.'],
             $mentorFinishes && $to === TrainingStatus::COMPLETED => ['key' => 'Complete', 'label' => 'Complete training', 'icon' => 'fa-check', 'tone' => 'success',
-                'text' => (! self::mentorSaidReady($training) ? 'A passed checkout report is on file.'
-                    : 'The mentor (' . $training->mentors->pluck('name')->implode(', ') . ') has said in CC that the student is ready. A checkout is optional.')
-                    . (strtoupper((string) $lastResult) === 'FAILED' ? ' Note: the latest checkout report says failed.' : '')],
+                'text' => 'No ' . VatssaTrainingRules::checkoutName($training) . ' or exam is needed for this training. '
+                    . (self::mentorSaidReady($training) ? 'The mentor (' . $training->mentors->pluck('name')->implode(', ') . ') has said in CC that the student is ready.'
+                        : 'The mentor has not said in CC that the student is ready; complete it once they agree.')
+                    . (strtoupper((string) $lastResult) === 'FAILED' ? ' Note: the latest ' . VatssaTrainingRules::checkoutName($training) . ' report says failed.' : '')],
             $to === TrainingStatus::AWAITING_EXAM => ['key' => 'Ready', 'label' => 'Mark ready for exam', 'icon' => 'fa-flag-checkered', 'tone' => 'success',
                 'text' => 'The training moves to Awaiting exam. Book the practical exam with the student.'],
             $to === TrainingStatus::ACTIVE_TRAINING => ['key' => 'Unready', 'label' => 'Mark not ready for exam', 'icon' => 'fa-rotate-left', 'tone' => 'warning',
@@ -213,15 +215,28 @@ class VatssaTheoryStage
             $to === TrainingStatus::COMPLETED => ['key' => 'Complete', 'label' => 'Complete training', 'icon' => 'fa-check', 'tone' => 'success',
                 'text' => 'The training is finished; a passed exam report is on file.'],
             $to === TrainingStatus::CLOSED_BY_STAFF => ['key' => 'Close', 'label' => 'Close training', 'icon' => 'fa-xmark', 'tone' => 'danger',
-                'text' => 'The training is closed and the student sees the reason.'],
+                'text' => self::closeWarning($training) . ' The training is closed and the student sees the reason.'],
             default => ['key' => 'Reopen', 'label' => 'Reopen training', 'icon' => 'fa-rotate-right', 'tone' => 'primary',
-                'text' => $to === TrainingStatus::PRE_TRAINING ? 'It reopens on the waiting list for a mentor; the theory is already done.' : 'It reopens in the Theory stage.'],
+                'text' => $to === TrainingStatus::PRE_TRAINING
+                    ? 'It reopens at the back of the waiting list for a mentor (queue date today); the theory is already done. The student is emailed that it was reopened and that they are on the waiting list.'
+                    : 'It reopens in the Theory stage. The student is emailed that it was reopened.'],
         }, self::allowedTargets($training));
     }
 
     /**
      * Why a status cannot be chosen by hand, for the refusal.
      */
+    /**
+     * Said on every Close (Daniël, 4 Dec): closing is for a training that ended before it was finished, never for
+     * one that was successful.
+     */
+    public static function closeWarning(Training $training): string
+    {
+        return 'If the training was successful or is finished, do not close it here: '
+            . (VatssaTrainingRules::mentorFinishes($training) ? 'use Complete training.' : 'it is completed by filing a passed exam report.')
+            . ' Closing is only for a training that ended before it was finished.';
+    }
+
     public static function whyNot(Training $training, TrainingStatus $target): string
     {
         return match (true) {
@@ -232,7 +247,7 @@ class VatssaTheoryStage
             $target === TrainingStatus::AWAITING_EXAM && $training->status === TrainingStatus::ACTIVE_TRAINING => 'Needs a mentor. Assign one first.',
             $target === TrainingStatus::AWAITING_EXAM => 'Only from Active training.',
             in_array($target, VatssaPipelines::WAITING, true) && $training->status->isInProgress() => 'An active training does not go back to the waiting list. Use Mentor lost.',
-            $target === TrainingStatus::COMPLETED && VatssaTrainingRules::mentorFinishes($training) => 'Needs the mentor\'s Ready to complete request (the mentor raises it from the Request menu), or a passed checkout report while in Awaiting exam.',
+            $target === TrainingStatus::COMPLETED && VatssaTrainingRules::mentorFinishes($training) => 'Needs a mentor, in Active training or Awaiting exam, and not on leave.',
             $target === TrainingStatus::COMPLETED => 'Only from Awaiting exam, once a passed exam report is filed.',
             $training->status->isClosed() && $training->user->hasActiveTrainings(true) => 'The student already has another open training; close that one first.',
             default => 'Not from ' . $training->status->label() . '.',
@@ -289,6 +304,12 @@ class VatssaTheoryStage
         // With a training: only in its area (a role without an area covers them all). Daniël, 30 Nov.
         Gate::define('vatssaRequests', fn (User $user, ?Training $training = null) => $user->hasPermission('training.requests.handle', $training?->area));
         Gate::define('vatssaTheoryList', fn (User $user) => $user->hasPermission('training.theory.manage'));
+        // Special requests (rating upgrades, visiting endorsements, tasks): the ATC Training Manager and admins only (4 Dec).
+        Gate::define('vatssaSpecialRequests', fn (User $user, ?Training $training = null) => $user->hasPermission('training.requests.special', $training?->area));
+        // Handling one request: the special ones need the permission above as well.
+        Gate::define('vatssaHandleRequest', fn (User $user, \App\Models\VatssaRequest $request) => $request->training !== null
+            && $user->hasPermission('training.requests.handle', $request->training->area)
+            && (! $request->isSpecial() || $user->hasPermission('training.requests.special', $request->training->area)));
 
         Gate::before(function (User $user, string $ability, array $arguments) {
             // Our timeline lines hold staff reasons and request messages: the same readers as upstream's
@@ -353,14 +374,6 @@ class VatssaTheoryStage
                 app(VatssaTheory::class)->log($training, 'Created without Discord membership. Reason: ' . self::$pendingDiscordOverride['reason'], User::find(self::$pendingDiscordOverride['by']));
                 self::$pendingDiscordOverride = null;
             }
-            if (self::$pendingMoodleOverride) {
-                VatssaTrainingMeta::for($training)->forceFill([
-                    'moodle_override_by' => self::$pendingMoodleOverride['by'],
-                    'moodle_override_reason' => self::$pendingMoodleOverride['reason'],
-                ])->save();
-                app(VatssaTheory::class)->log($training, 'Created with Moodle waived. Reason: ' . self::$pendingMoodleOverride['reason'], User::find(self::$pendingMoodleOverride['by']));
-                self::$pendingMoodleOverride = null;
-            }
             if (self::$pendingHoursOverride) {
                 app(VatssaTheory::class)->log($training, self::$pendingHoursOverride['text'], User::find(self::$pendingHoursOverride['by']));
                 self::$pendingHoursOverride = null;
@@ -401,7 +414,7 @@ class VatssaTheoryStage
             // done. Active to Awaiting exam is not gated: such a training is past theory.
             $leavingTheory = in_array($old, VatssaPipelines::WAITING, true) || $old->isClosed();
             if ($leavingTheory && in_array($new, [TrainingStatus::ACTIVE_TRAINING, TrainingStatus::AWAITING_EXAM], true) && ! $meta->theoryDone()) {
-                throw ValidationException::withMessages(['status' => 'The theory is not passed. Only a theory override or Not required lets this training move on.']);
+                throw ValidationException::withMessages(['status' => 'The theory is not passed. Only Pass by override lets this training move on.']);
             }
 
             if ($old->isClosed() && $new->isOpen() && ! $meta->discord_override_by
@@ -452,6 +465,17 @@ class VatssaTheoryStage
 
             if ($old->isClosed() && $training->status->isOpen()) {
                 VatssaTheoryJob::dispatch('reenrol', $training->id)->afterCommit();
+                // Back of the waiting list (Daniël, 3 Dec): the queue date is the day it reopens, and the
+                // old priority place does not come back. The old date stays in the history.
+                $meta = VatssaTrainingMeta::where('training_id', $training->id)->first();
+                if ($meta?->theoryDone()) {
+                    if ($meta->queue_date && ! $meta->queue_date->isToday()) {
+                        VatssaQueueDateChange::create(['training_id' => $training->id, 'old_date' => $meta->queue_date, 'new_date' => now(),
+                            'reason' => 'Reopened: back of the waiting list', 'changed_by' => Auth::id()]);
+                    }
+                    $meta->forceFill(['queue_date' => now(), 'mentor_lost_at' => null, 'priority_reason' => null])->save();
+                    $training->setRelation('vatssaMeta', $meta);
+                }
                 // The student is always told (Daniël, 2 Dec): reopened, then, with theory done, the waiting list.
                 $mail = app(VatssaTrainingMail::class);
                 $mail->send($training, 'reopened');
@@ -469,17 +493,43 @@ class VatssaTheoryStage
     private static function examUpgradeRequests(): void
     {
         TrainingExamination::saved(function (TrainingExamination $exam) {
-            if (! self::on() || strtoupper((string) $exam->result) !== 'PASSED' || ! ($exam->wasRecentlyCreated || $exam->wasChanged('result'))) {
+            if (! self::on() || ! ($exam->wasRecentlyCreated || $exam->wasChanged('result'))) {
                 return;
             }
             $training = $exam->training;
-            if (! $training || VatssaTrainingRules::mentorFinishes($training)) {
-                return; // a checkout on the rating they already hold upgrades nothing
+            if (! $training) {
+                return;
+            }
+            $result = strtoupper((string) $exam->result);
+            $on = Carbon::parse($exam->examination_date)->toEuropeanDate();
+            $by = $exam->examiner ?? Auth::user();
+            // Every exam report raises a task (Daniël, 4 Dec).
+            if ($result !== 'PASSED') {
+                if ($training->status->isOpen() && in_array($result, ['FAILED', 'INCOMPLETE', 'POSTPONED'], true)) {
+                    VatssaRequest::raise($training, 'exam_result', match ($result) {
+                        'FAILED' => VatssaRequest::EXAM_FAILED . ' on ' . $on . '.',
+                        'INCOMPLETE' => 'The practical exam on ' . $on . ' was not completed.',
+                        default => 'The practical exam on ' . $on . ' was postponed.',
+                    }, $by);
+                }
+
+                return;
+            }
+            if (VatssaTrainingRules::mentorFinishes($training)) {
+                // A checkout on the rating they already hold upgrades nothing; the training can be completed.
+                if ($training->status->isOpen()) {
+                    VatssaRequest::raise($training, 'complete_ok', 'Passed the ' . VatssaTrainingRules::checkoutName($training) . ' on ' . $on . '. Complete the training.', $by);
+                }
+
+                return;
             }
             $rating = Rating::find(request()->input('subject_training_rating_id')) ?? $training->getHighestVatsimRating();
-            VatssaRequest::raise($training, 'rating_upgrade',
-                'Passed the practical exam' . ($rating ? ' for ' . $rating->name : '') . ' on ' . Carbon::parse($exam->examination_date)->toEuropeanDate() . '.',
-                $exam->examiner ?? Auth::user(), ['rating_id' => $rating?->id]);
+            $passedText = 'Passed the practical exam' . ($rating ? ' for ' . $rating->name : '') . ' on ' . Carbon::parse($exam->examination_date)->toEuropeanDate() . '.';
+            VatssaRequest::raise($training, 'rating_upgrade', $passedText, $exam->examiner ?? Auth::user(), ['rating_id' => $rating?->id]);
+            // And a routine one to complete the training (Daniël, 4 Dec). Completing it leaves the upgrade open.
+            if ($training->status->isOpen()) {
+                VatssaRequest::raise($training, 'complete_ok', $passedText . ' Complete the training.', $exam->examiner ?? Auth::user());
+            }
         });
     }
 

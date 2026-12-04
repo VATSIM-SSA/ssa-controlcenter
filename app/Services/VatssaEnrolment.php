@@ -100,6 +100,23 @@ class VatssaEnrolment
     /**
      * Raise the student's attempt limit on one exam by $extra. Throws on failure.
      */
+    /**
+     * Lower the Moodle limit again by what was granted on this training, never below what is already used.
+     */
+    public function revokeAttempts(Training $training, VatssaTheoryExam $exam): void
+    {
+        $granted = (int) VatssaTrainingMeta::for($training)->attempts_granted;
+        $moodleUserId = $this->moodle->userIdFor($training->user_id);
+        if ($granted === 0 || ! $moodleUserId) {
+            return;
+        }
+        $info = $this->moodle->examAttempts((int) $exam->moodle_quiz_id, $moodleUserId);
+        if ((int) $info['attempts_allowed'] === 0) {
+            return; // unlimited in Moodle: nothing to lower
+        }
+        $this->moodle->setUserAttempts((int) $exam->moodle_quiz_id, $moodleUserId, max((int) $info['attempts_allowed'] - $granted, (int) $info['attempts_used']));
+    }
+
     public function grantAttempts(Training $training, VatssaTheoryExam $exam, int $extra): void
     {
         $moodleUserId = $this->moodle->userIdFor($training->user_id);

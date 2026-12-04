@@ -33,15 +33,38 @@ class VatssaRequest extends Model
         'solo' => ['Solo endorsement', 'fa-clock', 'Press Grant solo to create it. This request closes by itself once the solo is issued to the student.'],
         'exam_ready' => ['Ready for exam', 'fa-flag-checkered', 'Marking it done moves the training to Awaiting exam: the student is ready, and the exam is being scheduled. Book it with the student.'],
         'complete_ok' => ['Ready to complete', 'fa-circle-check', 'The mentor says the student is ready. Marking it done completes the training.'],
-        'loa' => ['Leave of absence', 'fa-plane-departure', 'Pause training pauses it until the end date and emails the student and the mentor.'],
+        'loa' => ['Leave of absence', 'fa-plane-departure', 'Pause training pauses it until the end date and emails the student and the mentor. Any solo endorsement the student holds ends.'],
         'close' => ['Close training', 'fa-xmark', 'Closes the training and emails the student the reason you write here.'],
         'other' => ['Task', 'fa-list-check', 'Do what it says, then mark it done.'],
+        // Daniël, 3 Dec: two mentor requests. A no-show is a record; Student not responding sends the activity check.
+        // Every exam report raises a task (Daniël, 4 Dec): a pass raises Ready to complete (and the Rating upgrade);
+        // a failed, incomplete or postponed exam raises this one.
+        'exam_result' => ['Exam result', 'fa-file-circle-check', 'Book the next step with the student, then mark it done.'],
+        'no_show' => ['No-show', 'fa-user-xmark', 'The student missed a session. It is on the timeline; marking it seen tells the mentor staff know.'],
+        'not_responding' => ['Student not responding', 'fa-envelope-circle-check', 'Send activity check emails the student to confirm they want to continue. Not confirmed within 14 days, the training closes and the mentor is freed.'],
         'visiting_endorsement' => ['Visiting endorsement', 'fa-id-card', 'Membership checks the visitor\'s history, then the ATC Training Manager creates the visiting endorsement on the Endorsements page. Without it the visitor cannot control. Only staff who can grant visiting endorsements can mark this done, and only once the student has one in CC.'],
         'rating_upgrade' => ['Rating upgrade', 'fa-circle-arrow-up', 'Mark it done once the DD, DDD or Membership Manager has upgraded the rating at VATSIM.'],
     ];
 
     /** Raised by CC itself: Rating upgrade on a passed exam, Visiting endorsement on a completed Familiarisation. */
-    public const SYSTEM_TYPES = ['rating_upgrade', 'visiting_endorsement'];
+    public const SYSTEM_TYPES = ['rating_upgrade', 'visiting_endorsement', 'exam_result'];
+
+    /** How an Exam result request's message starts, per result. */
+    public const EXAM_FAILED = 'Failed the practical exam';
+
+    /**
+     * Special requests (Daniël, 3 Dec): rating upgrades, visiting endorsements and tasks (theory, extra
+     * attempts, anything else). They need the ATC Training Manager or an admin, are green, and have their own
+     * page. Solo, leave, close, ready for exam and ready to complete stay on the student's row in Open requests.
+     */
+    public const SPECIAL_TYPES = ['other', 'rating_upgrade', 'visiting_endorsement'];
+
+    /** Special: a special type, or on a training Open requests does not list (the Theory stage, closed or completed). */
+    public function isSpecial(): bool
+    {
+        return in_array($this->type, self::SPECIAL_TYPES, true)
+            || ($this->training && (! $this->training->status->isOpen() || $this->training->status === TrainingStatus::IN_QUEUE));
+    }
 
     /** Told to the student in Active training with a mentor: they cannot raise these two themselves. */
     public const MENTOR_ASKS = 'Your mentor must request your solo endorsement and tell us when you are ready for the exam. If you think you are ready, speak to them.';
@@ -100,8 +123,10 @@ class VatssaRequest extends Model
             'close' => ($staff && $notTraining) || ($student && VatssaPipelines::inTraining($training)),
             'loa' => ($mentor || $student || $staff) && ! $notTraining,
             'solo' => ($mentor || $staff) && VatssaTrainingRules::soloAllowed($training),
-            'exam_ready' => ($mentor || $staff) && $active && ! $notTraining,
-            'complete_ok' => $mentor && ! $notTraining && VatssaTrainingRules::mentorFinishes($training),
+            'exam_ready' => ($mentor || $staff) && $active && ! $notTraining && ! VatssaTrainingMeta::peek($training)->isPaused($training),
+            'complete_ok' => ($mentor || $staff) && ! $notTraining && VatssaTrainingRules::mentorFinishes($training), // staff too (4 Dec)
+            'no_show' => ($mentor || $staff) && VatssaPipelines::inTraining($training) && $training->mentors->isNotEmpty(),
+            'not_responding' => ($mentor || $staff) && VatssaPipelines::inTraining($training) && $training->mentors->isNotEmpty() && ! VatssaTrainingMeta::peek($training)->isPaused($training),
             default => $mentor || $staff,
         }));
     }
@@ -115,7 +140,7 @@ class VatssaRequest extends Model
      */
     public static function openTypes(Training $training, ?User $user): array
     {
-        return self::open()->where('training_id', $training->id)->where('type', '!=', 'other')->get(['type', 'created_by'])
+        return self::open()->where('training_id', $training->id)->whereNotIn('type', ['other', 'no_show', 'exam_result'])->get(['type', 'created_by'])
             ->reject(fn (self $r) => $r->type === 'close' && $user?->is($training->user) && (int) $r->created_by !== (int) $user->id)
             ->pluck('type')->unique()->values()->all();
     }
@@ -177,14 +202,22 @@ class VatssaRequest extends Model
     public static function labelFor(string $type, ?Training $training): string
     {
         return $type === 'exam_ready' && $training && VatssaTrainingRules::mentorFinishes($training)
-            ? 'Ready for checkout' : self::TYPES[$type][0] ?? $type;
+            ? 'Ready for ' . (VatssaTrainingRules::isFss($training) ? 'the Operational Training Session' : 'checkout') : self::TYPES[$type][0] ?? $type;
     }
 
     /** What marking it done does, for the request's dialog. */
     public function doneText(): string
     {
+        if ($this->type === 'exam_result') {
+            return str_starts_with((string) $this->message, self::EXAM_FAILED)
+                ? 'Marking it done moves the training back to Active training with the same mentor, for more sessions before the next attempt.'
+                : 'Book a new exam date with the student, then mark it done. The training stays in Awaiting exam.';
+        }
+        if ($this->type === 'complete_ok' && $this->training && ! VatssaTrainingRules::mentorFinishes($this->training)) {
+            return 'The practical exam is passed. Marking it done completes the training. The Rating upgrade request stays open until the rating is upgraded at VATSIM.';
+        }
         return $this->type === 'exam_ready' && $this->training && VatssaTrainingRules::mentorFinishes($this->training)
-            ? 'Marking it done moves the training to Awaiting exam. Arrange the checkout with the student.' : self::TYPES[$this->type][2];
+            ? 'Marking it done moves the training to Awaiting exam. Arrange the ' . VatssaTrainingRules::checkoutName($this->training) . ' with the student.' : self::TYPES[$this->type][2];
     }
 
     /** Is the student told that the mentor asks for their solo and exam? */

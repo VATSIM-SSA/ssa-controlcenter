@@ -70,7 +70,7 @@
         </x-vatssa.action-modal>
     @else
         <x-vatssa.action-modal id="vtPrioritise" icon="fa-bolt" tone="#d64545" title="Move to the priority list" submit="Move to priority" submitClass="btn-danger" :action="route('vatssa.training.priority', $training->id)"
-            description="The training goes on the {{ $vt->pipeline }} priority list, ahead of everyone on the waiting list, and gets the next free mentor.">
+            description="The training goes on the {{ $vt->pipeline }} priority list, ahead of everyone on the waiting list. The priority list goes in the order people joined it.">
             <input type="hidden" name="action" value="add">
             <label class="form-label fw-semibold" for="vtPrioReason">Why</label>
             <input type="text" class="form-control" id="vtPrioReason" name="reason" maxlength="300" required placeholder="For example: lost their mentor in an earlier training">
@@ -90,7 +90,9 @@
             @foreach($sdList as $i => $t)
                 @if($t->id === $training->id)
                     <div class="list-group-item list-group-item-primary small"><strong>#{{ $i + 1 }} {{ $t->user->name }}</strong> (now) <span class="vt-muted">{{ $t->vatssa_since->toEuropeanDate() }}</span></div>
-                @elseif($sdIndex === false || $i !== $sdIndex + 1) {{-- ahead of the next one is where it already is --}}
+                @elseif($sdIndex !== false && $i === $sdIndex + 1) {{-- ahead of the next one is where it already is --}}
+                    <div class="list-group-item small vt-muted">#{{ $i + 1 }} {{ $t->user->name }} <span>{{ $t->vatssa_since->toEuropeanDate() }}</span> · already behind {{ $training->user->first_name }}</div>
+                @else
                     <label class="list-group-item d-flex gap-2 align-items-center small">
                         <input class="form-check-input m-0" type="radio" name="before" value="{{ $t->id }}" onchange="document.getElementById('vtMoveMode').value='before'">
                         <span>Put ahead of <strong>#{{ $i + 1 }} {{ $t->user->name }}</strong> <span class="vt-muted">{{ $t->vatssa_since->toEuropeanDate() }}</span></span>

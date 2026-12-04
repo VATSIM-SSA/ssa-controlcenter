@@ -10,6 +10,7 @@ use App\Models\Training;
 use App\Models\VatssaRequest;
 use App\Services\TrainingService;
 use App\Services\VatssaPause;
+use App\Services\VatssaPipelines;
 use App\Services\VatssaTheory;
 use App\Services\VatssaTheoryStage;
 use App\Services\VatssaTrainingRules;
@@ -19,6 +20,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
 
 /**
  * VATSSA: mentor requests, in place of upstream's "send a task to a person". A training's
@@ -29,6 +31,21 @@ use Illuminate\Validation\ValidationException;
 class VatssaRequestController extends Controller
 {
     public function __construct(private VatssaTheory $theory) {}
+
+    /**
+     * The Tasks page (3 Dec): every open request and task the viewer can handle, on any training, oldest first.
+     */
+    public function index(): View
+    {
+        abort_unless(Auth::user()->can('vatssaSpecialRequests'), 403);
+        $requests = VatssaRequest::open()->with(['training.ratings', 'training.area', 'training.mentors', 'student', 'creator'])->orderBy('created_at')->get()
+            ->filter(fn (VatssaRequest $r) => $r->training && $r->isSpecial() && Auth::user()->can('vatssaSpecialRequests', $r->training))->values();
+        $legacy = Task::where('status', TaskStatus::PENDING->value)->with('assignee', 'subjectTraining.user', 'subjectTraining.area')->get()
+            ->filter(fn (Task $t) => $t->subjectTraining && Auth::user()->can('vatssaRequests', $t->subjectTraining));
+        $counts = $requests->countBy(fn (VatssaRequest $r) => VatssaPipelines::of($r->training))->all();
+
+        return view('vatssa.requests.index', compact('requests', 'legacy', 'counts'));
+    }
 
     public function store(Request $request, Training $training): RedirectResponse
     {
@@ -60,6 +77,10 @@ class VatssaRequestController extends Controller
     public function complete(VatssaRequest $vatssaRequest, VatssaPause $pause): RedirectResponse
     {
         $this->authorize('vatssaRequests', $vatssaRequest->training()->firstOrFail());
+        // A special request needs the ATM or an admin (4 Dec); one already handled gets its own message below.
+        if ($vatssaRequest->status === VatssaRequest::OPEN) {
+            $this->authorize('vatssaHandleRequest', $vatssaRequest);
+        }
 
         return VatssaTheoryStage::oneAtATime($vatssaRequest->training_id, fn () => $this->completeNow($vatssaRequest->fresh(), $pause));
     }
@@ -91,6 +112,21 @@ class VatssaRequestController extends Controller
             }
         }
 
+        if ($req->type === 'not_responding') {
+            if (Auth::user()->cannot('update', $training)) {
+                return back()->withErrors('Only staff who manage this training can send the activity check.');
+            }
+            if ($error = VatssaTheoryController::startActivityCheck($training, Auth::user())) {
+                return back()->withErrors($error);
+            }
+        }
+        if ($req->type === 'exam_result' && str_starts_with((string) $req->message, VatssaRequest::EXAM_FAILED)
+            && $training->status === TrainingStatus::AWAITING_EXAM) {
+            if (Auth::user()->cannot('update', $training)) {
+                return back()->withErrors('Only staff who manage this training can move it back to Active training.');
+            }
+            $this->theory->moveStatus($training, TrainingStatus::ACTIVE_TRAINING, Auth::user());
+        }
         if ($req->type === 'exam_ready') {
             if (! in_array(TrainingStatus::AWAITING_EXAM, VatssaTheoryStage::allowedTargets($training), true)) {
                 return back()->withErrors('The training is no longer in Active training with a mentor. Decline the request instead.');
@@ -150,6 +186,10 @@ class VatssaRequestController extends Controller
     public function decline(Request $request, VatssaRequest $vatssaRequest): RedirectResponse
     {
         $this->authorize('vatssaRequests', $vatssaRequest->training()->firstOrFail());
+        // A special request needs the ATM or an admin (4 Dec); one already handled gets its own message below.
+        if ($vatssaRequest->status === VatssaRequest::OPEN) {
+            $this->authorize('vatssaHandleRequest', $vatssaRequest);
+        }
 
         return VatssaTheoryStage::oneAtATime($vatssaRequest->training_id, fn () => $this->declineNow($request, $vatssaRequest->fresh()));
     }

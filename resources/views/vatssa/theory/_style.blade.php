@@ -93,6 +93,60 @@
     .vt-preview p:last-child { margin-bottom: 0; }
     @media (min-width: 992px) { .vt-sticky { position: sticky; top: 1rem; } }
     /* Pipeline tabs (Open requests, Theory list, Requests history) */
+    /* Training page on a phone or narrow screen (4 Dec): the two columns melt into one list: Training reports,
+       then the Timeline, then everything else in page order. */
+    @media (max-width: 1199.98px) {
+        .vt-swap-row > .vt-col { display: contents !important; }
+        .vt-swap-row > .vt-col > * { order: 3 !important; margin-left: calc(var(--bs-gutter-x) * .5); margin-right: calc(var(--bs-gutter-x) * .5); width: calc(100% - var(--bs-gutter-x)); }
+        .vt-swap-row > .vt-col > .vt-m1 { order: 1 !important; }
+        .vt-swap-row > .vt-col > .vt-m2 { order: 2 !important; }
+    }
+    /* Training page, 4 Dec: the Actions card, the shortcuts and the one tabbed box. */
+    .vt-src { display: none !important; }
+    .vt-actions-title { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); margin-bottom: .6rem; }
+    .vt-headbtns { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: flex-end; }
+    .vt-headbtns .btn { padding: .4rem .85rem; font-size: .9rem; font-weight: 600; line-height: 1.4; }
+    .vt-headbtns .btn.vt-cta { padding: .4rem .95rem; box-shadow: none; }
+    /* All header buttons one colour: VATSSA teal (4 Dec). */
+    .vt-headbtns .btn, .vt-headbtns .btn.vt-cta { background: #0197b0; color: #fff; border-color: #0197b0; }
+    .vt-headbtns .btn:hover, .vt-headbtns .btn:focus, .vt-headbtns .btn.show { background: #017d93; color: #fff; border-color: #017d93; }
+    .vt-tabnav { display: flex; flex-wrap: wrap; gap: .25rem; padding: .6rem .75rem 0; background: #0197b0; border-radius: var(--bs-card-inner-border-radius, .35rem) var(--bs-card-inner-border-radius, .35rem) 0 0; }
+    .vt-tabnav button { border: 0; background: transparent; color: rgba(255,255,255,.8); font-weight: 600; padding: .6rem 1rem; border-radius: .45rem .45rem 0 0; display: inline-flex; align-items: center; gap: .4rem; }
+    .vt-tabnav button:hover { color: #fff; }
+    .vt-tabnav button.active { background: var(--bs-body-bg); color: var(--bs-emphasis-color); }
+    .vt-tabnav button i { font-style: normal; font-size: .72rem; font-weight: 700; background: #e0a800; color: #000; border-radius: 999px; padding: 0 .45rem; }
+    .vt-tabbody > [data-vt-tab] > .card { box-shadow: none !important; border: 0; margin-bottom: 0 !important; border-radius: 0; }
+    .vt-tabbody .card-header { background: transparent !important; border-bottom: 1px solid var(--bs-border-color); justify-content: flex-start !important; gap: .5rem; }
+    .vt-tabbody .card-header .dropdown-menu { z-index: 1060; }
+    .vt-tabbody .card-header h6 { display: none; }
+    .vt-tabbody .card-header:not(:has(.btn, .dropdown, form, .vt-pill)) { display: none !important; }
+    /* A more modern toolbar and filter look (4 Dec): rounded fields with a soft shadow, a search icon, pill links. */
+    .vt-toolbar .form-control, .vt-toolbar .form-select, .vt-filterrow .form-control, .vt-filterrow .form-select {
+        border-radius: 999px; border: 1px solid color-mix(in srgb, var(--bs-border-color) 80%, transparent);
+        background-color: var(--bs-body-bg); box-shadow: 0 1px 3px rgba(0,0,0,.08); padding-left: .95rem; transition: border-color .15s, box-shadow .15s; }
+    .vt-toolbar .form-control:focus, .vt-toolbar .form-select:focus, .vt-filterrow .form-control:focus, .vt-filterrow .form-select:focus {
+        border-color: #0197b0; box-shadow: 0 0 0 3px color-mix(in srgb, #0197b0 22%, transparent); }
+    .vt-toolbar input[type=search], .vt-filterrow input[type=search] { padding-left: 2.1rem;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%238a9aa0'%3E%3Cpath d='M11.7 10.3a6 6 0 1 0-1.4 1.4l3.6 3.6 1.4-1.4-3.6-3.6zM6.5 11a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z'/%3E%3C/svg%3E");
+        background-repeat: no-repeat; background-position: .8rem center; background-size: .85rem; }
+    .vt-toolbar .form-check-input { width: 2.3em; height: 1.25em; cursor: pointer; }
+    .vt-toolbar .form-check-input:checked { background-color: #0197b0; border-color: #0197b0; }
+    .vt-toolbar .links .btn { border-radius: 999px; padding: .35rem .9rem; font-weight: 600; border: 1px solid color-mix(in srgb, #0197b0 35%, transparent);
+        background: color-mix(in srgb, #0197b0 9%, transparent); color: #0197b0; }
+    .vt-toolbar .links .btn:hover { background: #0197b0; color: #fff; border-color: #0197b0; }
+    .vt-toolbar .links .btn.btn-outline-success { border-color: color-mix(in srgb, #1f9d55 40%, transparent); background: color-mix(in srgb, #1f9d55 10%, transparent); color: #1f9d55; }
+    .vt-toolbar .links .btn.btn-outline-success:hover { background: #1f9d55; color: #fff; }
+    .vt-toolbar .links .badge { border-radius: 999px; }
+    /* Filters under the column headers, as the standard CC tables (4 Dec). */
+    .vt-filterrow th { padding-top: .45rem !important; padding-bottom: .55rem !important; vertical-align: middle; font-weight: 400; text-transform: none; letter-spacing: 0; }
+    .vt-filterrow .form-control, .vt-filterrow .form-select { min-width: 7rem; }
+    /* Pipeline picker, option A (4 Dec). */
+    .vt-seg { display: inline-flex; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: thin; gap: 2px; padding: 4px; border-radius: 999px; border: 1px solid var(--bs-border-color); background: var(--bs-body-bg); }
+    .vt-seg button { flex: 0 0 auto; white-space: nowrap; display: inline-flex; align-items: center; gap: .45rem; padding: .4rem 1rem; border: 0; border-radius: 999px; background: transparent; font-weight: 600; color: var(--bs-secondary-color); }
+    .vt-seg button:hover { color: var(--bs-emphasis-color); }
+    .vt-seg button i { font-style: normal; font-size: .75rem; font-weight: 700; padding: .05rem .5rem; border-radius: 999px; background: color-mix(in srgb, var(--bs-secondary-color) 22%, transparent); color: var(--bs-emphasis-color); }
+    .vt-seg button.active { background: #0197b0; color: #fff; }
+    .vt-seg button.active i { background: rgba(255,255,255,.25); color: #fff; }
     .vt-pipetabs .nav-link { display: flex; align-items: center; gap: .4rem; font-weight: 600; color: var(--bs-secondary-color); }
     .vt-pipetabs .nav-link.active { color: var(--bs-body-color); }
     .vt-pipetabs .count { font-weight: 400; font-size: .8rem; color: var(--bs-secondary-color); }
@@ -104,9 +158,24 @@
         border: 1px solid color-mix(in srgb, #8e5cf0 45%, transparent); background: color-mix(in srgb, #8e5cf0 14%, transparent); color: #c4a8ff; }
     .vt-action span { opacity: .7; }
     .vt-action.late { border-color: color-mix(in srgb, #d64545 55%, transparent); background: color-mix(in srgb, #d64545 12%, transparent); color: #ff9b9b; }
+    /* Special requests (3 Dec): green. Late still wins, so a week-old one shows red. */
+    .vt-action.special:not(.late) { border-color: color-mix(in srgb, #1f9d55 55%, transparent); background: color-mix(in srgb, #1f9d55 15%, transparent); color: #6fdc9b; }
+    .vt-hastask.special > td:first-child { box-shadow: inset 4px 0 #1f9d55; }
+    .vt-special-badge { background: #1f9d55; color: #fff; }
+    /* Collapsible sections (Open requests): closed by default, open on click or while a filter is on. */
+    .vt-collapsible > .card-header { cursor: pointer; user-select: none; }
+    .vt-collapsible > .card-header .vt-chev { transition: transform .15s; color: #fff; }
+    .vt-collapsible:not(.open):not(.forced) > .card-body { display: none; }
+    .vt-collapsible.open > .card-header .vt-chev, .vt-collapsible.forced > .card-header .vt-chev { transform: rotate(90deg); }
+    .vt-todo { background: #8e5cf0; color: #fff; }
+    .vt-table td > .vt-action { margin: 0; vertical-align: middle; }
     button.vt-action { cursor: pointer; }
     button.vt-action:hover { filter: brightness(1.2); }
     .vt-needs { border: 1px solid color-mix(in srgb, #8e5cf0 40%, transparent); background: color-mix(in srgb, #8e5cf0 8%, transparent); border-radius: .5rem; padding: .5rem .75rem; }
+    /* A special request in Action needed is green, as everywhere else (4 Dec). */
+    .vt-needs .row-item.special { border-left: 3px solid #1f9d55; padding-left: .6rem; background: color-mix(in srgb, #1f9d55 7%, transparent); border-radius: .35rem; }
+    .vt-needs .row-item.special > i { color: #1f9d55; }
+    .vt-needs .row-item.special .btn { border-color: #1f9d55; color: #1f9d55; }
     .vt-needs .lbl { font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #b794ff; margin-bottom: .25rem; }
     .vt-needs .row-item { display: flex; gap: .6rem; align-items: flex-start; padding: .4rem 0; border-top: 1px solid color-mix(in srgb, #8e5cf0 20%, transparent); }
     .vt-needs .row-item:first-of-type { border-top: 0; }
@@ -115,6 +184,40 @@
     /* Staff bar on the training page */
     .vt-head .who { font-size: 1.35rem; font-weight: 700; line-height: 1.2; }
     .vt-head .who a { color: inherit; text-decoration: none; }
+    /* Training page header, three levels (3 Dec). */
+    .vt-sub { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin-top: .45rem; }
+    .vt-sub .area { font-size: .92rem; color: var(--bs-emphasis-color); opacity: .85; }
+    /* Key facts spread over the full width (4 Dec): no empty columns on the right, no wrapped email. */
+    .vt-key { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem 2.5rem; margin: 1.1rem 0 0; }
+    .vt-key > div { min-width: 7rem; }
+    .vt-key .text-break { word-break: normal !important; overflow-wrap: anywhere; }
+    .vt-key dt { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); }
+    .vt-key dd { margin: .1rem 0 0; font-size: 1.15rem; font-weight: 600; color: var(--bs-emphasis-color); }
+    .vt-details { margin-top: 1rem; padding-top: .8rem; border-top: 1px solid var(--bs-border-color); }
+    .vt-details-title { font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); margin-bottom: .5rem; }
+    .vt-details dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .55rem 2rem; margin: 0; }
+    .vt-details dt { font-size: .75rem; font-weight: 600; color: var(--bs-secondary-color); }
+    .vt-details dd { margin: 0; font-size: .85rem; color: var(--bs-secondary-color); }
+    .vt-details dd .vt-pill { font-size: .72rem; padding: .1rem .5rem; }
+    details.vt-details > summary { cursor: pointer; list-style: none; margin-bottom: 0; }
+    details.vt-details > summary::before { content: '\25B8'; font-size: .6rem; margin-right: .4rem; display: inline-block; transition: transform .15s; }
+    details.vt-details[open] > summary { margin-bottom: .5rem; }
+    details.vt-details[open] > summary::before { transform: rotate(90deg); }
+    /* Folded cards for the mentor's training page (3 Dec): Theory, Application, Requests. */
+    details.vt-fold { margin-bottom: 1.5rem; }
+    details.vt-fold > summary { cursor: pointer; list-style: none; padding: .8rem 1.25rem; color: var(--bs-emphasis-color); font-weight: 700; }
+    details.vt-fold > summary:hover { color: #0197b0; }
+    details.vt-fold > .card { box-shadow: none !important; margin-bottom: 0 !important; border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; }
+    details.vt-fold > summary::before { content: '\25B8'; font-size: .65rem; margin-right: .5rem; display: inline-block; transition: transform .15s; }
+    details.vt-fold[open] > summary { border-bottom: 1px solid var(--bs-border-color); }
+    details.vt-fold[open] > summary::before { transform: rotate(90deg); }
+    details.vt-fold > summary .vt-pill { margin-left: .5rem; font-weight: 600; }
+    /* The two buttons that matter most on the training page: Actions and Create (4 Dec). */
+    .btn.vt-cta { background: #fff; color: #0b3b45; border-color: #fff; font-weight: 700; padding: .45rem 1rem; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+    .btn.vt-cta:hover, .btn.vt-cta:focus, .btn.vt-cta.show { background: #e6f7fa; color: #0b3b45; border-color: #e6f7fa; }
+    .vt-head .btn.vt-cta { background: #0197b0; color: #fff; border-color: #0197b0; }
+    .vt-head .btn.vt-cta:hover, .vt-head .btn.vt-cta:focus, .vt-head .btn.vt-cta.show { background: #017d93; color: #fff; border-color: #017d93; }
+    .vt-head .vt-exc { background: transparent; border-color: var(--bs-border-color); color: var(--bs-secondary-color); font-size: .8rem; }
     .vt-head .meta { color: var(--bs-secondary-color); font-size: .9rem; margin-top: .15rem; }
     .vt-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .6rem; }
     .vt-exc { margin-top: .75rem; padding: .5rem .75rem; border-radius: .5rem; background: color-mix(in srgb, #e0a800 9%, transparent); border: 1px solid color-mix(in srgb, #e0a800 35%, transparent); font-size: .85rem; }
@@ -127,5 +230,20 @@
     .vt-sbar .now .sub { display: block; font-weight: 400; font-size: .8rem; color: var(--bs-secondary-color); }
     .vt-sbar .btns { display: flex; flex-wrap: wrap; gap: .4rem; }
     @media (max-width: 767px) { .vt-sbar .blk { border-left: 0; padding-left: 0; border-top: 1px solid var(--bs-border-color); padding-top: .75rem; } .vt-sbar .blk:first-child { border-top: 0; } }
+    /* Staff bar (3 Dec): one next step and its button, the rest under More actions, then the facts. */
+    .vt-next { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; justify-content: space-between; }
+    .vt-next .txt { font-size: 1.02rem; font-weight: 600; flex: 1 1 18rem; }
+    .vt-next .txt .lbl { display: block; font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); margin-bottom: .1rem; }
+    .vt-next .acts { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .vt-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .5rem 1.5rem; margin: 1rem 0 0; padding-top: .85rem; border-top: 1px solid var(--bs-border-color); }
+    .vt-facts dt { font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); }
+    .vt-facts dd { margin: .1rem 0 0; font-size: .9rem; }
+    /* Open requests toolbar (3 Dec). */
+    .vt-toolbar { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; justify-content: space-between; }
+    .vt-toolbar .filters { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center; }
+    .vt-toolbar .filters .form-control { width: 13rem; } .vt-toolbar .filters .form-select { width: 10rem; }
+    .vt-toolbar .links { display: flex; flex-wrap: wrap; gap: .4rem; }
+    .vt-offline { display: flex; flex-wrap: wrap; gap: .4rem .6rem; align-items: center; padding: .55rem .85rem; border-radius: .5rem; font-size: .88rem;
+        border: 1px solid color-mix(in srgb, #8e5cf0 45%, transparent); background: color-mix(in srgb, #8e5cf0 10%, transparent); }
 </style>
 @endonce

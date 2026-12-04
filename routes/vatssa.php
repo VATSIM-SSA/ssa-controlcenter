@@ -26,6 +26,7 @@ Route::get('/trainings/theory', [VatssaTheoryListController::class, 'index'])->n
 Route::prefix('training/{training}/vatssa')->name('vatssa.training.')->group(function () {
     Route::post('/theory', [VatssaTheoryController::class, 'state'])->name('theory');
     Route::post('/attempts', [VatssaTheoryController::class, 'grantAttempts'])->name('attempts');
+    Route::post('/attempts/revoke', [VatssaTheoryController::class, 'revokeAttempts'])->name('attempts.revoke');
     Route::post('/requirement', [VatssaTheoryController::class, 'requirementOverride'])->name('requirement');
     Route::post('/moodle-link', [VatssaTheoryController::class, 'linkMoodle'])->name('moodle-link');
     Route::post('/moodle-retry', [VatssaTheoryController::class, 'retry'])->name('moodle-retry');
@@ -38,6 +39,8 @@ Route::prefix('training/{training}/vatssa')->name('vatssa.training.')->group(fun
 });
 // Requests and tasks: on the training's row on Open requests and on the training page (VatssaRequestController).
 Route::post('/training/{training}/vatssa/request', [VatssaRequestController::class, 'store'])->middleware('throttle:20,60')->name('vatssa.training.request');
+Route::get('/requests/special', [VatssaRequestController::class, 'index'])->name('vatssa.requests.index');
+Route::get('/reports/pipeline', [VatssaTheoryPagesController::class, 'pipeline'])->name('vatssa.stats.pipeline');
 Route::post('/requests/{vatssaRequest}/done', [VatssaRequestController::class, 'complete'])->name('vatssa.requests.done');
 Route::post('/requests/{vatssaRequest}/decline', [VatssaRequestController::class, 'decline'])->name('vatssa.requests.decline');
 Route::get('/vatssa/training-options/{user}', [VatssaTheoryPagesController::class, 'trainingOptions'])->name('vatssa.training-options');
@@ -49,6 +52,7 @@ Route::prefix('admin/vatssa')->name('vatssa.admin.')->controller(VatssaTheoryAdm
     Route::post('/theory-exams/{exam}/delete', 'deleteExam')->name('theory-exams.delete');
     Route::get('/templates', 'templates')->name('templates');
     Route::post('/templates', 'saveTemplate')->name('templates.save');
+    Route::post('/templates/area', 'saveAreaText')->name('templates.area');
 });
 foreach (array_keys(VatssaTrainingFlags::FLAGS) as $flag) {
     Route::post("/training/{training}/action/{$flag}", [VatssaTrainingFlagController::class, 'update'])

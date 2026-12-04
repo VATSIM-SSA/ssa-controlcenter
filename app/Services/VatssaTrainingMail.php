@@ -56,6 +56,7 @@ class VatssaTrainingMail
             'first_name' => (string) $training->user->first_name,
             'student' => (string) $training->user->name,
             'rating' => $training->getInlineRatings(),
+            'type' => strtolower((string) (\App\Http\Controllers\TrainingController::$types[$training->type]['text'] ?? '')),
             'area' => (string) $training->area?->name,
             'platform_link' => $platform,
             'course_link' => $exam ? $platform . '/course/view.php?id=' . $exam->moodle_course_id : $platform,

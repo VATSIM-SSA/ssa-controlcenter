@@ -73,6 +73,7 @@ return [
         'training.ratings.change',              // change ratings, In queue or Pre-training only
         'training.queue.manage',                // set a queue date by hand (history kept)
         'training.requests.handle',             // requests and tasks on Open requests: complete or decline (PC, ATM, admin)
+        'training.requests.special',            // Special requests: the page, and completing or declining one (ATM, admin; 4 Dec)
 
         // Examinations
         'examinations.manage',
@@ -179,6 +180,7 @@ return [
             '!training.override',               // ATM + admin only
             '!training.ratings.change',         // ATM + admin only
             '!training.queue.manage',           // ATM + admin only
+            '!training.requests.special',       // ATM + admin only (Daniël, 4 Dec)
             'examinations.manage',
             'endorsements.solo.*',
             'fir.positions.view',

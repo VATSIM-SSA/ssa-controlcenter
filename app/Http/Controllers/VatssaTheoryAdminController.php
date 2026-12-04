@@ -3,12 +3,15 @@
 namespace App\Http\Controllers;
 
 use anlutro\LaravelSettings\Facade as Setting;
+use App\Helpers\LogName;
 use App\Jobs\VatssaTheoryJob;
+use App\Models\Area;
 use App\Models\Rating;
 use App\Models\Training;
 use App\Models\VatssaMessageTemplate;
 use App\Models\VatssaTheoryExam;
 use App\Models\VatssaTrainingMeta;
+use App\Services\ActivityLogService;
 use App\Services\VatssaMessageTemplates;
 use App\Services\VatssaMoodleClient;
 use App\Services\VatssaMoodleException;
@@ -16,13 +19,16 @@ use App\Services\VatssaPipelines;
 use App\Services\VatssaTheoryStage;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Notifications\Notification;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 /**
  * VATSSA: the Theory exams page (which Moodle exam belongs to which rating or
- * endorsement) and the Email templates page (every templated email, and the Reply-To).
+ * endorsement) and the Email templates page (every templated email, the Reply-To, and
+ * upstream's extra text per area, which used to have its own Notification templates page).
  * Admin only, through their own permissions.
  */
 class VatssaTheoryAdminController extends Controller
@@ -94,9 +100,11 @@ class VatssaTheoryAdminController extends Controller
         return back()->withSuccess('Exam mapping removed. Results are kept.');
     }
 
-    public function templates(VatssaMessageTemplates $templates): View
+    public function templates(Request $request, VatssaMessageTemplates $templates): View
     {
-        abort_unless(Auth::user()->hasPermission('vatssa.templates.manage'), 403);
+        $canEmails = Auth::user()->hasPermission('vatssa.templates.manage');
+        $areas = $this->editableAreas();
+        abort_unless($canEmails || $areas->isNotEmpty(), 403);
 
         $rows = collect(VatssaMessageTemplates::DEFAULTS)->map(fn ($default, $key) => [
             'key' => $key,
@@ -105,11 +113,52 @@ class VatssaTheoryAdminController extends Controller
             ...$templates->get($key),
         ]);
 
+        // An area is open when asked for, or when the emails are not this user's to edit.
+        $currentArea = $areas->firstWhere('id', (int) $request->query('area')) ?? ($canEmails ? null : $areas->first());
+
         return view('vatssa.admin.templates', [
             'rows' => $rows,
+            'canEmails' => $canEmails,
+            'areas' => $areas,
+            'currentArea' => $currentArea,
             'replyTo' => Setting::get('vatssaReplyTo') ?: config('vatssa.reply_to_default'),
             'automation' => (bool) VatssaTheoryStage::automation(),
         ]);
+    }
+
+    /**
+     * Upstream's extra text per area: added under the request received, mentor assigned and
+     * theory complete emails of that area's students. Same permission as upstream's page.
+     */
+    public function saveAreaText(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'area' => 'required|integer|exists:areas,id',
+            'template_newreq' => 'nullable|string|max:5000',
+            'template_newmentor' => 'nullable|string|max:5000',
+            'template_pretraining' => 'nullable|string|max:5000',
+        ]);
+        $area = Area::findOrFail($data['area']);
+        $this->authorize('modifyAreaTemplate', [Notification::class, $area]);
+
+        foreach (VatssaMessageTemplates::AREA_FIELDS as $field) {
+            $area->{$field} = trim((string) ($data[$field] ?? '')) ?: null;
+        }
+        $area->save();
+        ActivityLogService::warning(LogName::Other, 'Training Notification Text Updated ― Area: ' . $area->name);
+
+        return redirect()->route('vatssa.admin.templates', ['area' => $area->id])->withSuccess("Extra text for {$area->name} saved.");
+    }
+
+    /** @return Collection<int, Area> */
+    private function editableAreas(): Collection
+    {
+        $user = Auth::user();
+        if (! $user->can('viewTemplates', Notification::class)) {
+            return collect();
+        }
+
+        return Area::orderBy('name')->get()->filter(fn (Area $area) => $user->can('modifyAreaTemplate', [Notification::class, $area]))->values();
     }
 
     public function saveTemplate(Request $request): RedirectResponse

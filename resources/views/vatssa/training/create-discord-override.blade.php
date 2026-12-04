@@ -1,4 +1,4 @@
-{{-- VATSSA: Discord and the hour requirement are checked when staff create a training, and Moodle enrolment follows.
+{{-- VATSSA: Discord and the hour requirement are checked when staff create a training.
      Only training.override may override any of them, with a reason: each is a switch, and its reason shows (and is required) only while it is on.
      Inside a Vue root, which drops script and style tags: hence the inline handler, and v-pre so Vue leaves the
      typed reasons alone. The server checks the permission and the reason again. --}}
@@ -6,7 +6,6 @@
     @php
         $coRows = ['discordOverride' => ['fab fa-discord', 'Not on Discord', 'Create it even if the member is not on the VATSSA Discord.', 'For example: joins this week']];
         if (\App\Services\VatssaTheoryStage::on()) {
-            $coRows['moodleOverride'] = ['fas fa-school-circle-xmark', 'No Moodle', 'No Moodle account or enrolment needed. The theory still needs an override or Not required.', 'For example: cannot use the training platform'];
             $coRows['hoursOverride'] = ['fas fa-clock', 'Too few hours', 'Create it even if the member has fewer hours than needed. Standard and Fast-track only.', 'For example: hours from another network'];
         }
     @endphp

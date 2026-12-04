@@ -1,6 +1,13 @@
 @extends('layouts.app')
 
 @section('title', 'Theory')
+@section('title-flex') {{-- as on Open requests (4 Dec) --}}
+    <div>
+        @can('create', \App\Models\Training::class)
+            <a href="{{ route('training.create') }}" class="btn btn-outline-success"><i class="fas fa-plus"></i> Add new request</a>
+        @endcan
+    </div>
+@endsection
 
 @section('content')
 @include('vatssa.theory._style')
@@ -48,47 +55,42 @@
         <h6 class="m-0 fw-bold text-white"><i class="fas fa-graduation-cap me-1"></i> Students in the Theory stage</h6>
         <span class="text-white-50 small">{{ $rows->count() }} students · on average {{ $rows->isEmpty() ? '–' : (int) round($rows->avg('days')) }} days since applying</span>
     </div>
-    <div class="card-body pb-0">
-        <div class="d-flex flex-wrap gap-2 mb-3">
-            <input type="search" class="form-control form-control-sm" style="max-width: 14rem" placeholder="Search name or CID" id="vtSearch">
-            <select class="form-select form-select-sm" style="max-width: 11rem" id="vtRating">
-                <option value="">Every rating</option>
-                @foreach($rows->flatMap(fn ($r) => $r->training->ratings->pluck('name'))->unique()->sort() as $name)<option value="{{ strtolower($name) }}">{{ $name }}</option>@endforeach
-            </select>
-            <select class="form-select form-select-sm" style="max-width: 11rem" id="vtAttempts">
-                <option value="">Any attempts</option>
-                <option value="0">No attempts</option>
-                <option value="1">1 attempt</option>
-                <option value="2">2 attempts</option>
-                <option value="3">3 or more</option>
-            </select>
-            <select class="form-select form-select-sm" style="max-width: 12rem" id="vtArea">
-                <option value="">Every area</option>
-                @foreach($rows->map(fn ($r) => $r->training->area?->name)->filter()->unique()->sort() as $area)<option value="{{ strtolower($area) }}">{{ $area }}</option>@endforeach
-            </select>
-            <select class="form-select form-select-sm" style="max-width: 12rem" id="vtAge">
-                <option value="">Any time on theory</option>
-                <option value="30">Over 30 days</option>
-                <option value="90">Over 90 days</option>
-                <option value="180">Over 180 days</option>
-            </select>
-        </div>
-        <div class="vt-filters mb-3" id="vtFilters">
-            <button type="button" class="btn btn-sm btn-primary" data-filter="all">All<span class="count">{{ $rows->count() }}</span></button>
-            @foreach($labels as $key => [$label])
-                @if($count($key))
-                    <button type="button" class="btn btn-sm btn-outline-secondary" data-filter="{{ $key }}">{{ $label }}<span class="count">{{ $count($key) }}</span></button>
-                @endif
-            @endforeach
-        </div>
-    </div>
     <div class="card-body p-0">
         @if($rows->isEmpty())
             <div class="text-center py-5 vt-muted"><i class="fas fa-mug-hot fa-2x mb-2"></i><p class="mb-0">Nobody is on theory right now.</p></div>
         @else
             <div class="table-responsive">
                 <table class="table table-hover vt-table mb-0" id="vtTable">
-                    <thead class="table-light"><tr><th>Student</th><th>Training</th><th>Moodle</th><th>Attempts</th><th style="min-width: 9rem">Best score</th><th>Applied</th><th></th></tr></thead>
+                    <thead class="table-light">
+                        <tr><th>Student</th><th>Training</th><th>Moodle</th><th>Attempts</th><th style="min-width: 9rem">Best score</th><th>Applied</th><th></th></tr>
+                        {{-- The filters sit under their column, as in the standard CC tables (4 Dec). --}}
+                        <tr class="vt-filterrow">
+                            <th><input type="search" class="form-control form-control-sm" placeholder="Name or CID" id="vtSearch" aria-label="Search name or CID"></th>
+                            <th><select class="form-select form-select-sm" id="vtArea" aria-label="Area">
+                                <option value="">Every area</option>
+                                @foreach($rows->map(fn ($r) => $r->training->area?->name)->filter()->unique()->sort() as $area)<option value="{{ strtolower($area) }}">{{ $area }}</option>@endforeach
+                            </select></th>
+                            <th><select class="form-select form-select-sm" id="vtState" aria-label="Moodle">
+                                <option value="">Any ({{ $rows->count() }})</option>
+                                @foreach($labels as $key => [$label])@if($count($key))<option value="{{ $key }}">{{ $label }} ({{ $count($key) }})</option>@endif @endforeach
+                            </select></th>
+                            <th><select class="form-select form-select-sm" id="vtAttempts" aria-label="Attempts">
+                                <option value="">Any</option>
+                                <option value="0">None</option>
+                                <option value="1">1</option>
+                                <option value="2">2</option>
+                                <option value="3">3 or more</option>
+                            </select></th>
+                            <th></th>
+                            <th><select class="form-select form-select-sm" id="vtAge" aria-label="Time on theory">
+                                <option value="">Any time</option>
+                                <option value="30">Over 30 days</option>
+                                <option value="90">Over 90 days</option>
+                                <option value="180">Over 180 days</option>
+                            </select></th>
+                            <th></th>
+                        </tr>
+                    </thead>
                     <tbody>
                     @foreach($rows->sortBy(fn ($r) => array_search($r->state, ['out', 'failing', 'no_exam', 'no_account', 'pending', 'attempting', 'enrolled'], true) * 100000 - $r->days) as $row)
                         @php([$label, $tone, $icon] = $labels[$row->state])
@@ -99,7 +101,7 @@
                             <td><span class="vt-pill {{ $tone }}" @if($row->state === 'failing') title="{{ $row->meta?->moodle_sync_error }}" @endif><i class="fas {{ $icon }}"></i>{{ $label }}</span></td>
                             <td>
                                 @if($row->state === 'no_exam')
-                                    <span class="small vt-muted">Needs Not required</span>
+                                    <span class="small vt-muted">Needs Pass by override</span>
                                 @else
                                 <span class="vt-dots">
                                     @foreach($row->attempts->take(10) as $a)<span class="vt-dot {{ $a->passed ? 'pass' : ($a->score_percent === null ? 'pending' : 'fail') }}" title="Attempt {{ $a->attempt_number }}: {{ $a->score_percent !== null ? rtrim(rtrim(number_format($a->score_percent, 2), '0'), '.') . '%' : 'being marked' }}"></span>@endforeach
@@ -131,14 +133,13 @@
 @section('js')
 <script>
 (function () {
-    var filter = 'all', group = '', search = document.getElementById('vtSearch');
+    var group = '', search = document.getElementById('vtSearch');
     function apply() {
         var q = ((search && search.value) || '').toLowerCase().trim(), shown = 0;
         document.querySelectorAll('#vtTable tbody tr').forEach(function (row) {
-            var r = document.getElementById('vtRating').value, at = document.getElementById('vtAttempts').value,
+            var st = document.getElementById('vtState').value, at = document.getElementById('vtAttempts').value,
                 ar = document.getElementById('vtArea').value, ag = document.getElementById('vtAge').value, n = +row.dataset.attempts;
-            var ok = (filter === 'all' || row.dataset.state === filter) && (!group || row.dataset.group === group)
-                && (!r || row.dataset.ratings.indexOf('|' + r + '|') !== -1)
+            var ok = (!st || row.dataset.state === st) && (!group || row.dataset.group === group)
                 && (at === '' || (at === '3' ? n >= 3 : n === +at))
                 && (!ar || row.dataset.area === ar)
                 && (!ag || +row.dataset.days > +ag) && (!q || row.dataset.search.indexOf(q) !== -1);
@@ -148,19 +149,9 @@
         var empty = document.getElementById('vtEmpty');
         if (empty) { empty.style.display = shown ? 'none' : ''; }
     }
-    document.querySelectorAll('#vtFilters [data-filter]').forEach(function (button) {
-        button.addEventListener('click', function () {
-            filter = button.dataset.filter;
-            document.querySelectorAll('#vtFilters [data-filter]').forEach(function (b) {
-                b.classList.toggle('btn-primary', b === button);
-                b.classList.toggle('btn-outline-secondary', b !== button);
-            });
-            apply();
-        });
-    });
     group = window.vtPipelineTabs(function (g) { group = g; apply(); });
     if (search) { search.addEventListener('input', apply); }
-    ['vtRating', 'vtAttempts', 'vtArea', 'vtAge'].forEach(function (id) { document.getElementById(id).addEventListener('change', apply); });
+    ['vtState', 'vtAttempts', 'vtArea', 'vtAge'].forEach(function (id) { document.getElementById(id).addEventListener('change', apply); });
     apply();
 })();
 </script>

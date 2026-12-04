@@ -2,25 +2,35 @@
      may raise is VatssaRequest::raisableTypes(). Everything lands on Open requests, for the training staff of this training's area. --}}
 @php
     $rqTypes = \App\Models\VatssaRequest::raisableTypes($training, Auth::user());
+    // Ready to complete first; the optional checkout last (4 Dec): it is rarely needed.
+    usort($rqTypes, fn ($a, $b) => ($a === 'complete_ok' ? -1 : ($a === 'exam_ready' && \App\Services\VatssaTrainingRules::mentorFinishes($training) ? 1 : 0))
+        - ($b === 'complete_ok' ? -1 : ($b === 'exam_ready' && \App\Services\VatssaTrainingRules::mentorFinishes($training) ? 1 : 0)));
     $rqOpen = \App\Models\VatssaRequest::openTypes($training, Auth::user());
+    $rqCheckoutName = \App\Services\VatssaTrainingRules::checkoutName($training);
+    $rqCheckoutA = $rqCheckoutName === 'checkout' ? 'a checkout' : 'an ' . $rqCheckoutName;
+    $rqCheckoutThe = $rqCheckoutName === 'checkout' ? 'checkout' : 'the ' . $rqCheckoutName;
     $rqText = [
         'solo' => [$training->status === \App\Helpers\TrainingStatus::AWAITING_EXAM
             ? 'Ask for a solo endorsement for ' . $training->user->first_name . ', for example to bridge to the exam date.'
             : 'Ask for a solo endorsement for ' . $training->user->first_name . '.', 'Which position, until when, and why the student is ready'],
-        'complete_ok' => ['Tell the training staff that ' . $training->user->first_name . ' is ready to complete this training. When staff accept, it is completed. A checkout is optional.', 'What the student has shown; anything staff should know'],
+        // Daniël, 3 Dec: say plainly on both that the checkout is not needed, and where to ask for one.
+        'complete_ok' => ['Tell the training staff that ' . $training->user->first_name . ' is ready to complete this training. When staff accept, it is completed. '
+            . ucfirst($rqCheckoutA) . ' is not needed. If you feel ' . $training->user->first_name . ' needs one, close this and use Request, Ready for ' . $rqCheckoutThe . ' instead.', 'What the student has shown; anything staff should know'],
         'exam_ready' => [\App\Services\VatssaTrainingRules::mentorFinishes($training)
-            ? 'Ask for an optional checkout. When staff accept, the training moves to Awaiting exam.'
+            ? ucfirst($rqCheckoutA) . ' is not needed for this training. Ask for one only if you feel ' . $training->user->first_name . ' needs it. When staff accept, the training moves to Awaiting exam. If ' . $training->user->first_name . ' is ready without one, use Request, Ready to complete instead.'
             : $training->user->first_name . ' is ready for the practical exam. When staff accept, the training moves to Awaiting exam.', 'What the student has covered; any dates that suit them'],
         'close' => Auth::user()->is($training->user)
             ? ['Ask the training staff to close your training. It stays open until they accept, and you are emailed when it closes. The training staff and your mentor can read what you write here.', 'Why you want to stop']
-            : ['Ask for this training to be closed. Whoever approves it writes the reason the student sees; the student does not see this message.', 'Why it should close'],
+            : [\App\Services\VatssaTheoryStage::closeWarning($training) . ' Whoever approves it writes the reason the student sees; the student does not see this message.', 'Why it should close'],
         'loa' => ['Ask to pause the training. When staff accept, it is paused until the end date and the student is emailed' . (Auth::user()->is($training->user) ? '.' : ' with the reason you write here.'), 'For example: exams until the end of the month'],
+        'no_show' => [$training->user->first_name . ' did not turn up for a session. This goes on the timeline and to the training staff.', 'Date and time of the session; did they tell you beforehand?'],
+        'not_responding' => ['You cannot get hold of ' . $training->user->first_name . '. When staff accept, the student is emailed to confirm they want to continue; not confirmed within 14 days, the training closes and you are freed.', 'How and when you tried to reach them'],
         'other' => ['A task on this training for the coordinators. It shows on Open requests and highlights the training until someone marks it done.', 'For example: student asked to change area; check their availability'],
     ];
 @endphp
 @if($rqTypes)
     <div class="dropdown d-inline-block">
-        <button class="btn btn-sm btn-light btn-icon dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="fas fa-hand"></i> Request</button>
+        <button class="btn btn-light dropdown-toggle vt-cta" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="fas fa-hand"></i> {{ Auth::user()->is($training->user) ? 'Student actions' : 'Mentor actions' }}</button>
         <ul class="dropdown-menu dropdown-menu-end vt-menu shadow">
             <li><h6 class="dropdown-header">Goes to the training staff for {{ $training->area?->name }}</h6></li>
             @foreach($rqTypes as $key)

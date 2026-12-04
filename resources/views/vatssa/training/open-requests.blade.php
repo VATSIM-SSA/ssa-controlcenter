@@ -19,8 +19,8 @@
     // Activity checks (interest emails) waiting for the student's answer, with their deadline.
     $checks = \App\Models\TrainingInterest::whereIn('training_id', $all->pluck('id'))->whereNull('confirmed_at')
         ->where('expired', \App\Helpers\InterestStatus::NOT_EXPIRED)->pluck('deadline', 'training_id');
-    // Requests on trainings these lists do not show: the Theory stage, or finished (a rating upgrade or visiting endorsement to do).
-    $offList = $requests->reject(fn ($r) => $all->contains('id', $r->training_id))->groupBy('training_id');
+    // Special requests (3 Dec): green, and all on their own page; counted per tab on the toolbar button.
+    $special = $requests->filter(fn ($r) => $r->isSpecial());
 
     // Paused trainings have their own section and leave the working lists until they resume.
     $paused = $all->filter(fn ($t) => $metas[$t->id]->isPaused($t));
@@ -31,8 +31,17 @@
     $exam = $working->filter(fn ($t) => $t->status === TrainingStatus::AWAITING_EXAM);
     $byPipeline = fn ($set) => $set->sortBy(fn ($t) => array_search($t->vatssa_group, VatssaPipelines::ALL, true))->values();
 
-    $ratingOf = fn ($t) => e($t->ratings->pluck('name')->implode(' + ')) . ' <span class="small vt-muted">' . e($types[$t->type]['text'] ?? '') . '</span>';
-    $rowAttrs = fn ($t, $extra = '') => 'class="' . ($openBy->has($t->id) ? 'vt-hastask' : '') . '" data-action="' . ($openBy->has($t->id) ? '1' : '') . '" data-group="' . e($t->vatssa_group) . '" data-search="' . e(strtolower($t->user->name . ' ' . $t->user_id . ' ' . $extra)) . '" data-area="' . e(strtolower($t->area?->name)) . '"';
+    // The Type column (3 Dec): the Pipeline column already names the rating, so the type leads. Standard is plain; any
+    // other type (Refresh, Transfer, Fast-track, Familiarisation) is a pill so it stands out. The rating shows only
+    // when it adds something: an endorsement, or more than one rating.
+    $ratingOf = function ($t) use ($types) {
+        $type = $types[$t->type]['text'] ?? '';
+        $names = $t->ratings->pluck('name')->implode(' + ');
+        $html = (int) $t->type === 1 ? e($type) : '<span class="vt-pill overridden">' . e($type) . '</span>';
+
+        return $html . ($names !== $t->vatssa_group ? ' <span class="small vt-muted">' . e($names) . '</span>' : '');
+    };
+    $rowAttrs = fn ($t, $extra = '') => 'class="' . ($openBy->has($t->id) ? 'vt-hastask' . ($openBy->get($t->id)->contains(fn ($r) => $r->isSpecial()) ? ' special' : '') : '') . '" data-action="' . ($openBy->has($t->id) ? '1' : '') . '" data-group="' . e($t->vatssa_group) . '" data-search="' . e(strtolower($t->user->name . ' ' . $t->user_id . ' ' . $extra)) . '" data-area="' . e(strtolower($t->area?->name)) . '"';
     $lastReport = fn ($t) => $lastReports->get($t->id) ? \Illuminate\Support\Carbon::parse($lastReports->get($t->id)) : null;
     $open = fn ($t, $label = 'Open') => '<a href="' . route('training.show', $t->id) . '" class="btn btn-sm btn-outline-primary">' . $label . '</a>';
     $areas = $all->pluck('area.name')->filter()->unique()->sort()->values();
@@ -43,42 +52,36 @@
 @include('vatssa.partials.pipeline-tabs', ['counts' => $all->countBy('vatssa_group')->all(), 'needs' => $needsMentor->countBy('vatssa_group')->all(),
     'actions' => $requests->countBy(fn ($r) => VatssaPipelines::of($r->training))->all()])
 
-<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-    <input type="search" class="form-control form-control-sm" style="max-width: 16rem" placeholder="Search name or CID" id="vtOpenSearch">
-    <select class="form-select form-select-sm" style="max-width: 12rem" id="vtOpenArea">
-        <option value="">All areas</option>
-        @foreach($areas as $area)<option value="{{ strtolower($area) }}">{{ $area }}</option>@endforeach
-    </select>
-    <div class="form-check form-switch m-0 ms-1">
-        <input class="form-check-input" type="checkbox" id="vtOpenAction">
-        <label class="form-check-label small" for="vtOpenAction">Action needed only <span class="vt-muted" id="vtOpenActionCount"></span></label>
+{{-- Redesign (3 Dec): one toolbar (filters left, the related pages right). Sections fold, closed by default; their
+     header shows the count, what needs doing (purple) and special requests (green). Special requests have their own
+     page, including those on trainings these lists do not show. --}}
+<div class="vt-toolbar mb-3">
+    <div class="filters">
+        <input type="search" class="form-control form-control-sm" placeholder="Search name or CID" id="vtOpenSearch">
+        <select class="form-select form-select-sm" id="vtOpenArea">
+            <option value="">All areas</option>
+            @foreach($areas as $area)<option value="{{ strtolower($area) }}">{{ $area }}</option>@endforeach
+        </select>
+        <div class="form-check form-switch m-0">
+            <input class="form-check-input" type="checkbox" id="vtOpenAction">
+            <label class="form-check-label small" for="vtOpenAction">Action needed only <span class="vt-muted" id="vtOpenActionCount"></span></label>
+        </div>
     </div>
-    @can('vatssaTheoryList')
-        <a href="{{ route('vatssa.theory.list') }}" class="btn btn-sm btn-outline-primary ms-auto"><i class="fas fa-graduation-cap"></i> Theory stage</a>
-    @endcan
+    <div class="links">
+        @can('vatssaSpecialRequests')<a href="{{ route('vatssa.requests.index') }}" class="btn btn-sm btn-outline-success"><i class="fas fa-star"></i> Special requests <span class="badge vt-special-badge ms-1" id="vtSpecialCount">{{ $special->count() }}</span></a>
+            @foreach($special as $sr)<span class="vt-sp d-none" data-group="{{ VatssaPipelines::of($sr->training) }}"></span>@endforeach @endcan
+        @can('vatssaTheoryList')<a href="{{ route('vatssa.theory.list') }}" class="btn btn-sm btn-outline-primary"><i class="fas fa-graduation-cap"></i> Theory stage</a>@endcan
+        @if(Auth::user()->hasPermission('training.statistics.view'))<a href="{{ route('vatssa.stats.pipeline') }}" class="btn btn-sm btn-outline-primary"><i class="fas fa-diagram-next"></i> Pipeline overview</a>@endif
+    </div>
 </div>
 
-@if($offList->isNotEmpty())
-    <div class="mb-3 small" id="vtOffList">
-            <div class="vt-callout mb-0 py-2"><i class="fas fa-circle-exclamation"></i><div class="flex-grow-1">
-                <div class="mb-1">Action needed on trainings not in the lists below</div>
-                @foreach($offList as $set)
-                    @php $r = $set->first(); @endphp
-                    <div class="vt-off py-1" data-group="{{ VatssaPipelines::of($r->training) }}"><div class="d-flex flex-wrap align-items-center gap-2">
-                        <a href="{{ route('training.show', $r->training_id) }}" class="fw-semibold">{{ $r->student?->name }}</a>
-                        <span class="vt-muted">{{ $r->training?->getInlineRatings() }} · {{ $r->training?->status->label() }}</span>
-                        <span class="ms-auto">@include('vatssa.requests._chips', ['rows' => $set])</span>
-                    </div></div>
-                @endforeach
-            </div></div>
-    </div>
-@endif
+
 
 
 @if($exam->isNotEmpty())
-<x-vatssa.card class="vt-open-section" title="Awaiting exam" icon="fa-flag-checkered" :count="$exam->count()">
+<x-vatssa.card class="vt-open-section" :collapsible="true" title="Awaiting exam" icon="fa-flag-checkered" :count="$exam->count()">
         <div class="table-responsive"><table class="table table-hover vt-table mb-0">
-            <thead class="table-light"><tr><th>Pipeline</th><th>Student</th><th>Training</th><th>Mentor</th><th>Started</th><th>Area</th><th></th></tr></thead>
+            <thead class="table-light"><tr><th>Pipeline</th><th>Student</th><th>Type</th><th>Mentor</th><th>Started</th><th>Area</th><th></th></tr></thead>
             <tbody>
             @foreach($byPipeline($exam) as $t)
                 <tr {!! $rowAttrs($t) !!}>
@@ -97,9 +100,9 @@
 @endif
 
 @if($active->isNotEmpty())
-<x-vatssa.card class="vt-open-section" title="In training" icon="fa-chalkboard-user" :count="$active->count()">
+<x-vatssa.card class="vt-open-section" :collapsible="true" title="In training" icon="fa-chalkboard-user" :count="$active->count()">
         <div class="table-responsive"><table class="table table-hover vt-table mb-0">
-            <thead class="table-light"><tr><th>Pipeline</th><th>Student</th><th>Training</th><th>Mentor</th><th>Last report</th><th>Area</th><th></th></tr></thead>
+            <thead class="table-light"><tr><th>Pipeline</th><th>Student</th><th>Type</th><th>Mentor</th><th>Last report</th><th>Area</th><th></th></tr></thead>
             <tbody>
             @foreach($byPipeline($active) as $t)
                 @php $last = $lastReport($t); $quiet = $last ? (int) $last->diffInDays(now(), true) : null; @endphp
@@ -120,9 +123,9 @@
 @endif
 
 @if($needsMentor->isNotEmpty())
-<x-vatssa.card class="vt-open-section" title="Priority: needs a mentor" icon="fa-bolt" :count="$needsMentor->count()" :alert="true" note="Lost a mentor, or moved here; ahead of the waiting list, oldest first">
+<x-vatssa.card class="vt-open-section" :collapsible="true" title="Priority: needs a mentor" icon="fa-bolt" :count="$needsMentor->count()" :alert="true" note="Lost a mentor, or moved here; ahead of the waiting list, oldest first">
         <div class="table-responsive"><table class="table table-hover vt-table mb-0">
-            <thead class="table-light"><tr><th>Pipeline</th><th>Student</th><th>Training</th><th>On priority since</th><th>Last report</th><th>Area</th><th></th></tr></thead>
+            <thead class="table-light"><tr><th>Pipeline</th><th>Student</th><th>Type</th><th>On priority since</th><th>Last report</th><th>Area</th><th></th></tr></thead>
             <tbody>
             @foreach($needsMentor as $t)
                 @php $lost = $metas[$t->id]->mentor_lost_at; @endphp
@@ -142,9 +145,9 @@
 @endif
 
 @if($waiting->isNotEmpty())
-<x-vatssa.card class="vt-open-section" title="Waiting for a mentor" icon="fa-hourglass-half" :count="$waiting->count()" note="Queue-date order: theory passed, or applied if later">
+<x-vatssa.card class="vt-open-section" :collapsible="true" title="Waiting for a mentor" icon="fa-hourglass-half" :count="$waiting->count()" note="Queue-date order: theory passed, or applied if later">
         <div class="table-responsive"><table class="table table-hover vt-table mb-0">
-            <thead class="table-light"><tr><th style="width: 3.5rem">#</th><th>Pipeline</th><th>Student</th><th>Training</th><th>Waiting since</th><th>Area</th><th></th></tr></thead>
+            <thead class="table-light"><tr><th style="width: 3.5rem">#</th><th>Pipeline</th><th>Student</th><th>Type</th><th>Waiting since</th><th>Area</th><th></th></tr></thead>
             <tbody>
             @foreach($waiting->groupBy('vatssa_group')->sortBy(fn ($set, $g) => array_search($g, VatssaPipelines::ALL, true)) as $group => $set)
                 {{-- The place counts every area of the pipeline, as on the training page (2 Dec), even for a coordinator who sees only some. --}}
@@ -169,9 +172,9 @@
 @endif
 
 @if($paused->isNotEmpty())
-<x-vatssa.card class="vt-open-section" title="Paused" icon="fa-pause" :count="$paused->count()" note="Back in their list when the pause ends">
+<x-vatssa.card class="vt-open-section" :collapsible="true" title="Paused" icon="fa-pause" :count="$paused->count()" note="Back in their list when the pause ends">
         <div class="table-responsive"><table class="table table-hover vt-table mb-0">
-            <thead class="table-light"><tr><th>Pipeline</th><th>Student</th><th>Training</th><th>Until</th><th>Mentor</th><th>Reason</th><th></th></tr></thead>
+            <thead class="table-light"><tr><th>Pipeline</th><th>Student</th><th>Type</th><th>Until</th><th>Mentor</th><th>Reason</th><th></th></tr></thead>
             <tbody>
             @foreach($byPipeline($paused) as $t)
                 @php $meta = $metas[$t->id]; @endphp
@@ -210,25 +213,39 @@
                 && (!action.checked || row.dataset.action === '1');
             row.style.display = ok ? '' : 'none';
         });
-        // The box at the top and the count follow the tab too.
-        var off = 0, inTab = function (el) { return !group || el.dataset.group === group; };
-        document.querySelectorAll('.vt-off').forEach(function (el) { el.style.display = inTab(el) ? '' : 'none'; off += inTab(el) ? 1 : 0; });
-        var box = document.getElementById('vtOffList');
-        if (box) { box.style.display = off ? '' : 'none'; }
-        var todo = off + Array.prototype.filter.call(document.querySelectorAll('.vt-open-section tbody tr[data-action="1"]'), inTab).length;
+        var inTab = function (el) { return !group || el.dataset.group === group; };
+        var sp = document.getElementById('vtSpecialCount');
+        if (sp) { sp.textContent = Array.prototype.filter.call(document.querySelectorAll('.vt-sp'), inTab).length; }
+        var todo = Array.prototype.filter.call(document.querySelectorAll('.vt-open-section tbody tr[data-action="1"]'), inTab).length;
         document.getElementById('vtOpenActionCount').textContent = todo ? '(' + todo + ')' : '';
-        // A section with nothing to show folds away; its count shows what the filter leaves.
-        var any = false;
+        // A section with nothing to show folds away; its count shows what the filter leaves. While a filter is
+        // on, sections with a match open by themselves; clearing it brings back what was open before.
+        var any = false, filtering = !!(q || a || action.checked);
         document.querySelectorAll('.vt-open-section').forEach(function (section) {
-            var shown = Array.prototype.filter.call(section.querySelectorAll('tbody tr'), function (r) { return r.style.display !== 'none'; }).length;
+            var rows = Array.prototype.filter.call(section.querySelectorAll('tbody tr'), function (r) { return r.style.display !== 'none'; });
+            var shown = rows.length, tasks = rows.filter(function (r) { return r.dataset.action === '1' && !r.classList.contains('special'); }).length,
+                specials = rows.filter(function (r) { return r.classList.contains('special'); }).length;
             section.style.display = shown ? '' : 'none';
-            var badge = section.querySelector('.card-header .badge');
+            section.classList.toggle('forced', filtering && shown > 0);
+            var badge = section.querySelector('.card-header .vt-count');
             if (badge) { badge.textContent = shown; }
+            var t = section.querySelector('.card-header .vt-todo'), s2 = section.querySelector('.card-header .vt-special-badge');
+            if (t) { t.textContent = tasks + ' to do'; t.classList.toggle('d-none', !tasks); }
+            if (s2) { s2.textContent = specials + ' special'; s2.classList.toggle('d-none', !specials); }
             any = any || shown > 0;
         });
         document.getElementById('vtOpenNothing').style.display = any ? 'none' : '';
         document.getElementById('vtOpenNothingText').textContent = (q || a || action.checked) ? 'No students match these filters.' : 'No students in this tab.';
     }
+    document.querySelectorAll('.vt-collapsible > .card-header').forEach(function (head) {
+        function toggle() {
+            var section = head.parentElement, open = !section.classList.contains('open');
+            section.classList.toggle('open', open);
+            head.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+        head.addEventListener('click', function (e) { if (!e.target.closest('a, button, input, select')) { toggle(); } });
+        head.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+    });
     group = window.vtPipelineTabs(function (g) { group = g; apply(); });
     search.addEventListener('input', apply);
     area.addEventListener('change', apply);

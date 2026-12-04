@@ -174,8 +174,16 @@ class VatssaTheory
         // The old queue date goes with it (Daniël, 2 Dec): if the results show a pass, the day of that pass
         // becomes the queue date, as for everyone else (setState).
         $this->setState($training, $meta, VatssaTrainingMeta::NOT_PASSED, null, $actor, null);
+        // Back in the Theory stage: off the priority list.
+        if ($meta->mentor_lost_at !== null) {
+            $meta->forceFill(['mentor_lost_at' => null, 'priority_reason' => null])->save();
+        }
         $this->log($training, 'Theory override removed. The queue date is cleared: the day the theory is passed becomes the new one.', $actor);
         $this->refresh($training, notify: false);
+        // Back in the Theory stage (no pass on record to fall back on): the student is told (4 Dec).
+        if (! VatssaTrainingMeta::for($training)->refresh()->theoryDone()) {
+            app(VatssaTrainingMail::class)->send($training->fresh(), 'theory_reopened');
+        }
     }
 
     /**
@@ -207,6 +215,16 @@ class VatssaTheory
      * list and has no mentor. Once it has one, the theory is settled (Daniël, 29 Nov: someone
      * with a mentor never goes back to theory).
      */
+    /**
+     * Back to the Theory stage (an override undone): everyone on the waiting list or the priority list, including
+     * someone who lost their mentor in Active training (Daniël, 4 Dec, replacing 29 Nov). Never with a mentor.
+     */
+    public function canReturnToTheory(Training $training): bool
+    {
+        return VatssaTheoryStage::on() && $training->mentors()->count() === 0
+            && (VatssaPipelines::isWaiting($training) || VatssaPipelines::isPriority($training));
+    }
+
     public function theoryOpen(Training $training): bool
     {
         if (! VatssaTheoryStage::on()) {
@@ -308,9 +326,14 @@ class VatssaTheory
                 $meta->forceFill(['mentor_lost_at' => null, 'priority_reason' => null])->save();
             }
             // A mentor who was not there before: VATSSA's own "Your mentor is" email (upstream's is held back).
-            if ($before !== null && array_diff($now, array_map('intval', $before)) !== []) {
+            if ($before !== null && ($added = array_diff($now, array_map('intval', $before))) !== []) {
                 $training->unsetRelation('mentors');
-                app(VatssaTrainingMail::class)->send($training, 'mentor_assigned');
+                $mail = app(VatssaTrainingMail::class);
+                $mail->send($training, 'mentor_assigned');
+                // And each new mentor hears about their student (4 Dec).
+                foreach (User::whereIn('id', $added)->get() as $newMentor) {
+                    $mail->sendToMentor($newMentor, $training, 'mentor_new_student');
+                }
             }
 
             return;
@@ -406,6 +429,8 @@ class VatssaTheory
             ! VatssaTheoryStage::on() => null,
             $isDone && ! $wasDone && $training->status === TrainingStatus::IN_QUEUE => TrainingStatus::PRE_TRAINING,
             ! $isDone && $wasDone && $training->status === TrainingStatus::PRE_TRAINING => TrainingStatus::IN_QUEUE,
+            // On the priority list after losing a mentor (4 Dec): back to the Theory stage too.
+            ! $isDone && $wasDone && $training->status === TrainingStatus::ACTIVE_TRAINING && $training->mentors()->count() === 0 => TrainingStatus::IN_QUEUE,
             default => null,
         };
         if ($to !== null) {
