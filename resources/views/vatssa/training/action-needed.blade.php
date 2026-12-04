@@ -15,7 +15,7 @@
                         <span class="vt-muted">· {{ $r->creator?->name ?? 'Control Center' }}, {{ (int) $r->created_at->diffInDays(now(), true) }} days ago</span>
                         <div class="small">{{ $r->message }}</div></div>
                     @can('vatssaHandleRequest', $r)<button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#vtRqDone{{ $r->id }}">Handle</button>
-                    @else<span class="small vt-muted text-nowrap">ATM or admin</span>@endcan
+                    @else<span class="vt-who" title="Special requests are for the ATC Training Manager or an admin"><i class="fas fa-lock"></i> ATM or admin</span>@endcan
                 </div>
             @endforeach
             @foreach($shOldTasks as $t)

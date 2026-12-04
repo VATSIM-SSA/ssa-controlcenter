@@ -431,10 +431,10 @@ class VatssaTheoryCompletedTest extends TestCase
     {
         config(['vatssa.theory_stage' => false]); // the backfill runs before go-live
         DB::table('vatssa_training_meta')->delete();
-        $this->artisan('vatssa:theory-backfill --dry-run')->assertSuccessful();
+        $this->artisan('vatssa:theory-backfill --dry-run --skip-moodle')->assertSuccessful();
         $this->assertSame(0, VatssaTrainingMeta::count());
 
-        $this->artisan('vatssa:theory-backfill')->assertSuccessful();
+        $this->artisan('vatssa:theory-backfill --skip-moodle')->assertSuccessful();
         $this->assertSame(VatssaTrainingMeta::NOT_PASSED, VatssaTrainingMeta::find($this->training->id)->theory_state);
         $this->assertSame(TrainingStatus::IN_QUEUE, $this->training->fresh()->status, 'Pre-training without theory goes to the Theory stage.');
     }
@@ -508,7 +508,7 @@ class VatssaTheoryCompletedTest extends TestCase
         VatssaTrainingMeta::for($this->training);
         config(['vatssa.theory_stage' => false]); // the backfill runs before go-live
 
-        $this->artisan('vatssa:theory-backfill')->assertSuccessful();
+        $this->artisan('vatssa:theory-backfill --skip-moodle')->assertSuccessful();
         $this->assertSame(VatssaTrainingMeta::OVERRIDDEN, VatssaTrainingMeta::find($this->training->id)->theory_state);
     }
 

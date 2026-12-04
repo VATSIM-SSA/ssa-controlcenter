@@ -323,6 +323,42 @@ class VatssaTheoryFlow
      * channel, once per exam and training (Daniël, 3 Dec). Counted from CC's own results, the same
      * way the student and the training page count them, so it does not depend on reaching Moodle.
      */
+    /**
+     * The Theory-stage problems staff must address, each a special task, raised once while it lasts
+     * (Daniël, 4 Dec): no exam linked, the Moodle sync failing, every attempt used. Run by vatssa:theory-sync.
+     */
+    public function flagProblems(Training $training): void
+    {
+        if (! VatssaTheoryStage::on() || ! $this->theory->inTheoryStage($training)) {
+            return;
+        }
+        $meta = VatssaTrainingMeta::peek($training);
+        $exams = $this->theory->examsFor($training);
+        $raise = function (string $prefix, string $text) use ($training) {
+            if (! VatssaRequest::open()->where('training_id', $training->id)->where('type', 'other')->where('message', 'like', $prefix . '%')->exists()) {
+                VatssaRequest::raise($training, 'other', $text, null);
+            }
+        };
+
+        if ($exams->isEmpty()) {
+            $raise('No theory exam is linked', 'No theory exam is linked to the ratings of this training. Link one on Admin, Theory exams, or use Pass by override.');
+        }
+        if ($meta->moodle_sync_state === 'failed') {
+            $raise('The Moodle sync is failing', 'The Moodle sync is failing for this student' . ($meta->moodle_sync_error ? ': ' . mb_substr($meta->moodle_sync_error, 0, 200) : '')
+                . '. Check their Moodle account, then use Sync Moodle now, or Link a Moodle account if the username is not the CID.');
+        }
+        foreach ($exams as $exam) {
+            $results = VatssaTheoryResult::where('user_id', $training->user_id)->where('rating_id', $exam->rating_id)->get();
+            $allowed = (int) config('vatssa.moodle.attempts_per_training', 3) + (int) $meta->attempts_granted;
+            $failed = $results->where('source', 'moodle')->where('passed', false)->whereNotNull('score_percent')->count();
+            if (! $results->contains('passed', true) && $failed >= $allowed) {
+                // The same text as when the last attempt comes in, so it is never raised twice.
+                $raise(sprintf('All %d attempts at the %s theory exam', $allowed, $exam->rating->name),
+                    sprintf('All %d attempts at the %s theory exam used without a pass. Grant extra attempts, or close the training.', $allowed, $exam->rating->name));
+            }
+        }
+    }
+
     private function alertIfOutOfAttempts(Training $training, VatssaTheoryExam $exam, VatssaTheoryResult $result): void
     {
         if ($result->passed || ! VatssaTheoryStage::on() || ! $this->theory->inTheoryStage($training)) {

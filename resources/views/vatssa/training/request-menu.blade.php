@@ -30,7 +30,7 @@
 @endphp
 @if($rqTypes)
     <div class="dropdown d-inline-block">
-        <button class="btn btn-light dropdown-toggle vt-cta" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="fas fa-hand"></i> {{ Auth::user()->is($training->user) ? 'Student actions' : 'Mentor actions' }}</button>
+        <button class="btn btn-light dropdown-toggle vt-cta" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="fas fa-hand"></i><span class="vt-lbl-actions"> {{ Auth::user()->is($training->user) ? 'Student actions' : 'Mentor actions' }}</span></button>
         <ul class="dropdown-menu dropdown-menu-end vt-menu shadow">
             <li><h6 class="dropdown-header">Goes to the training staff for {{ $training->area?->name }}</h6></li>
             @foreach($rqTypes as $key)

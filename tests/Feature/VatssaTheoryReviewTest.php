@@ -783,11 +783,11 @@ class VatssaTheoryReviewTest extends TestCase
         $exam->mentors()->attach($mentor->id, ['expire_at' => now()->addYear()]);
         VatssaTrainingMeta::query()->delete();
 
-        $this->artisan('vatssa:theory-backfill --dry-run')->assertSuccessful();
+        $this->artisan('vatssa:theory-backfill --dry-run --skip-moodle')->assertSuccessful();
         $this->assertSame(0, VatssaTrainingMeta::count(), 'The dry run changes nothing.');
         $this->assertSame(1, $noTheoryMentor->mentors()->count());
 
-        $this->artisan('vatssa:theory-backfill')->assertSuccessful();
+        $this->artisan('vatssa:theory-backfill --skip-moodle')->assertSuccessful();
         $meta = fn (Training $t) => VatssaTrainingMeta::find($t->id);
 
         $this->assertSame(TrainingStatus::IN_QUEUE, $noTheory->fresh()->status);
@@ -819,8 +819,135 @@ class VatssaTheoryReviewTest extends TestCase
 
         // Once the stage is on it refuses, so it can never undo what happened since.
         config(['vatssa.theory_stage' => true]);
-        $this->artisan('vatssa:theory-backfill')->assertFailed();
-        $this->artisan('vatssa:theory-backfill --dry-run')->assertSuccessful();
+        $this->artisan('vatssa:theory-backfill --skip-moodle')->assertFailed();
+        $this->artisan('vatssa:theory-backfill --dry-run --skip-moodle')->assertSuccessful();
+    }
+
+    #[Test]
+    public function the_backfill_reads_the_real_pass_date_from_moodle_and_never_dates_a_tick(): void
+    {
+        config(['vatssa.theory_stage' => false]);
+        $passedAt = now()->subDays(25)->startOfMinute();
+        Http::fake(['moodle.test/*' => fn (HttpRequest $request) => match ($request['wsfunction']) {
+            'core_user_get_users_by_field' => Http::response([['id' => 5, 'username' => (string) $request['values'][0]]]),
+            'local_vatssa_get_exam_attempts' => Http::response(['attempts_allowed' => 3, 'attempts_used' => 1, 'attempts' => [[
+                'attempt_id' => 777, 'attempt_number' => 1, 'score_percent' => 88, 'passed' => true, 'finished_at' => $passedAt->toIso8601String()]]]),
+            default => Http::response(null),
+        }]);
+        $passed = $this->training(TrainingStatus::PRE_TRAINING, null, ['created_at' => now()->subDays(60), 'theory_completed' => true]);
+        $ticked = $this->training(TrainingStatus::PRE_TRAINING, null, ['created_at' => now()->subDays(50), 'theory_completed' => true]);
+        VatssaTrainingMeta::query()->delete();
+        // Only the first student has the pass in Moodle.
+        Http::fake(['moodle.test/*' => function (HttpRequest $request) use ($passed, $passedAt) {
+            $mine = (string) ($request['values'][0] ?? '') === (string) $passed->user_id;
+
+            return match ($request['wsfunction']) {
+                'core_user_get_users_by_field' => Http::response($mine || $request['field'] !== 'username' ? [['id' => 5, 'username' => (string) $passed->user_id]] : []),
+                'local_vatssa_get_exam_attempts' => Http::response(['attempts_allowed' => 3, 'attempts_used' => 1, 'attempts' => [[
+                    'attempt_id' => 777, 'attempt_number' => 1, 'score_percent' => 88, 'passed' => true, 'finished_at' => $passedAt->toIso8601String()]]]),
+                default => Http::response(null),
+            };
+        }]);
+
+        $this->artisan('vatssa:theory-backfill')->assertSuccessful();
+        $meta = VatssaTrainingMeta::find($passed->id);
+        $this->assertSame(VatssaTrainingMeta::PASSED, $meta->theory_state);
+        $this->assertSame($passedAt->toDateString(), $meta->queue_date->toDateString(), 'The real first pass in Moodle.');
+        $this->assertSame($passedAt->toDateString(), $meta->theory_state_at->toDateString());
+
+        // A tick with no pass in Moodle: queue date from the application, no theory date, and a task to check it.
+        $tick = VatssaTrainingMeta::find($ticked->id);
+        $this->assertSame(VatssaTrainingMeta::OVERRIDDEN, $tick->theory_state);
+        $this->assertSame(now()->subDays(50)->toDateString(), $tick->queue_date->toDateString());
+        $this->assertNull($tick->theory_state_at);
+        $this->assertTrue(VatssaRequest::open()->where('training_id', $ticked->id)->where('message', 'like', 'Migration: the theory was ticked%')->exists());
+    }
+
+    #[Test]
+    public function the_backfill_raises_a_special_task_for_what_needs_a_person(): void
+    {
+        config(['vatssa.theory_stage' => false]);
+        $one = $this->staff('mentor');
+        $two = $this->staff('mentor');
+        $paused = $this->training(TrainingStatus::ACTIVE_TRAINING, null, ['paused_at' => now()->subDays(10), 'theory_completed' => true]);
+        $paused->mentors()->attach($one->id, ['expire_at' => now()->addYear()]);
+        $twoMentors = $this->training(TrainingStatus::ACTIVE_TRAINING, null, ['theory_completed' => true]);
+        $twoMentors->mentors()->attach([$one->id => ['expire_at' => now()->addYear()], $two->id => ['expire_at' => now()->addYear()]]);
+        $soloBack = $this->training(TrainingStatus::PRE_TRAINING);
+        Endorsement::factory()->create(['user_id' => $soloBack->user_id, 'type' => 'SOLO', 'valid_to' => now()->addDays(20), 'revoked' => false, 'expired' => false]);
+        VatssaTrainingMeta::query()->delete();
+
+        $this->artisan('vatssa:theory-backfill --skip-moodle')->assertSuccessful();
+        $this->artisan('vatssa:theory-backfill --skip-moodle')->assertSuccessful(); // twice: raised once
+        $tasks = fn (Training $t) => VatssaRequest::open()->where('training_id', $t->id)->where('type', 'other')->pluck('message');
+        $this->assertCount(1, $tasks($paused)->filter(fn ($m) => str_contains($m, 'no end date')), 'Raised once, though the backfill ran twice.');
+        $this->assertStringContainsString('2 mentors', $tasks($twoMentors)->implode(' | '));
+        $this->assertStringContainsString('active solo endorsement', $tasks($soloBack)->implode(' | '));
+        $this->assertTrue(VatssaRequest::find(VatssaRequest::where('training_id', $paused->id)->value('id'))->isSpecial());
+    }
+
+    #[Test]
+    public function the_backfill_flags_no_theory_discord_and_type_rules_and_moves_old_tasks(): void
+    {
+        config(['vatssa.theory_stage' => false, 'app.mode' => 'division', 'app.owner_code' => 'SSA']);
+        $mentor = $this->staff('mentor');
+        // In training with no theory record at all.
+        $noTheory = $this->training(TrainingStatus::ACTIVE_TRAINING);
+        $noTheory->mentors()->attach($mentor->id, ['expire_at' => now()->addYear()]);
+        // Not on the VATSSA Discord (the bot reported recently; no member row for this student).
+        VatssaDiscordState::put('presence_at', now()->toIso8601String());
+        DB::table('vatssa_discord_members')->insert(['user_id' => $noTheory->user_id, 'discord_id' => '1', 'in_server' => true, 'last_seen_at' => now()]);
+        $offDiscord = $this->training(TrainingStatus::PRE_TRAINING, null, ['theory_completed' => true]);
+        // A Familiarisation for a VATSSA member breaks the type rules.
+        $badType = $this->training(TrainingStatus::PRE_TRAINING, null, ['theory_completed' => true]);
+        DB::table('trainings')->where('id', $badType->id)->update(['type' => VatssaTrainingRules::FAMILIARISATION]);
+        $badType->user->forceFill(['division' => 'SSA', 'rating' => 4])->save();
+        DB::table('vatssa_discord_members')->insert(['user_id' => $badType->user_id, 'discord_id' => '2', 'in_server' => true, 'last_seen_at' => now()]);
+        // An open upstream task.
+        $old = \App\Models\Task::create(['type' => \App\Tasks\Types\Custom::class, 'subject_user_id' => $noTheory->user_id, 'subject_training_id' => $noTheory->id,
+            'assignee_user_id' => $mentor->id, 'creator_user_id' => $mentor->id, 'message' => 'Check the headset', 'status' => \App\Helpers\TaskStatus::PENDING->value, 'created_at' => now()->subDays(3)]);
+        VatssaTrainingMeta::query()->delete();
+
+        $this->artisan('vatssa:theory-backfill --dry-run --skip-moodle')->assertSuccessful();
+        $this->assertSame(0, VatssaRequest::count(), 'The dry run moves nothing.');
+        $this->artisan('vatssa:theory-backfill --skip-moodle')->assertSuccessful();
+
+        $tasks = fn (Training $t) => VatssaRequest::open()->where('training_id', $t->id)->pluck('message')->implode(' | ');
+        $this->assertStringContainsString('in training with no theory on record', $tasks($noTheory));
+        $this->assertSame(VatssaTrainingMeta::OVERRIDDEN, VatssaTrainingMeta::find($noTheory->id)->theory_state);
+        $this->assertStringContainsString('not on the VATSSA Discord', $tasks($offDiscord));
+        $this->assertStringNotContainsString('not on the VATSSA Discord', $tasks($noTheory));
+        $this->assertStringContainsString('does not meet the training type rules (Familiarisation is for controllers from another division)', $tasks($badType));
+
+        // The old task is a request now, as it was; the old one is declined, not completed.
+        $moved = VatssaRequest::where('training_id', $noTheory->id)->where('message', 'like', 'Old task (%')->firstOrFail();
+        $this->assertStringContainsString('Check the headset', $moved->message);
+        $this->assertSame($mentor->id, (int) $moved->created_by);
+        $this->assertSame(now()->subDays(3)->toDateString(), $moved->created_at->toDateString());
+        $this->assertSame(\App\Helpers\TaskStatus::DECLINED, $old->fresh()->status);
+    }
+
+    #[Test]
+    public function the_sync_raises_a_task_for_no_exam_a_failing_sync_and_no_attempts_left(): void
+    {
+        $noExam = $this->training(TrainingStatus::IN_QUEUE, $this->s3); // no exam linked to S3
+        $failing = $this->training(TrainingStatus::IN_QUEUE);
+        VatssaTrainingMeta::for($failing)->forceFill(['moodle_sync_state' => 'failed', 'moodle_sync_error' => 'Moodle said no'])->save();
+        $out = $this->training(TrainingStatus::IN_QUEUE);
+        foreach ([1, 2, 3] as $n) {
+            VatssaTheoryResult::create(['user_id' => $out->user_id, 'rating_id' => $this->s2->id, 'passed' => false, 'score_percent' => 40, 'finished_at' => now(), 'source' => 'moodle', 'moodle_attempt_id' => 9000 + $n, 'moodle_quiz_id' => 100, 'attempt_number' => $n]);
+        }
+        $flow = app(VatssaTheoryFlow::class);
+        foreach ([1, 2] as $run) { // twice: raised once
+            foreach ([$noExam, $failing, $out] as $t) { $flow->flagProblems($t->fresh()); }
+        }
+        $task = fn (Training $t) => VatssaRequest::open()->where('training_id', $t->id)->where('type', 'other')->pluck('message');
+        $this->assertCount(1, $task($noExam));
+        $this->assertStringContainsString('No theory exam is linked', $task($noExam)->first());
+        $this->assertCount(1, $task($failing));
+        $this->assertStringContainsString('Moodle said no', $task($failing)->first());
+        $this->assertCount(1, $task($out));
+        $this->assertStringContainsString('All 3 attempts at the S2 theory exam used without a pass', $task($out)->first());
     }
 
     #[Test]
@@ -832,8 +959,8 @@ class VatssaTheoryReviewTest extends TestCase
         $done = $this->training(TrainingStatus::IN_QUEUE);
         VatssaTrainingMeta::for($done)->forceFill(['theory_state' => VatssaTrainingMeta::NOT_REQUIRED, 'theory_state_reason' => 'ATC instructor', 'queue_date' => now()->subDays(9)])->save();
 
-        $this->artisan('vatssa:theory-backfill')->assertSuccessful();
-        $this->artisan('vatssa:theory-backfill')->assertSuccessful();
+        $this->artisan('vatssa:theory-backfill --skip-moodle')->assertSuccessful();
+        $this->artisan('vatssa:theory-backfill --skip-moodle')->assertSuccessful();
 
         $this->assertSame(VatssaTrainingMeta::BACKFILLED, VatssaTrainingMeta::find($early->id)->theory_state_reason);
         $this->assertSame(1, (int) VatssaTrainingMeta::find($early->id)->discord_override_by);
@@ -1513,12 +1640,12 @@ class VatssaTheoryReviewTest extends TestCase
         // Header: CID, Training ("S2 Standard"), Email, Discord, the mentor last as a link; details always folded.
         $this->assertMatchesRegularExpression('/class="vt-key".*?<dt>CID<\/dt>.*?<dt>Training<\/dt><dd>S2 Standard.*?<dt>Email<\/dt>.*?<dt>Discord<\/dt>.*?<dt>Mentor<\/dt><dd><a href="[^"]*\/user\/' . $mentor->id . '"/s', $page);
         $this->assertStringContainsString('<details class="vt-details">', $page);
-        $this->assertStringContainsString('fa-hand"></i> Mentor actions</button>', $page);
+        $this->assertStringContainsString('fa-hand"></i><span class="vt-lbl-actions"> Mentor actions</span></button>', $page);
         // Shortcuts for the mentor: Add comment and Create training report.
         $this->assertStringContainsString('data-vt-comment', $page);
-        $this->assertMatchesRegularExpression('/vt-headbtns.*?data-vt-comment.*?fa-plus"><\/i> Create<\/button>.*?href="' . preg_quote(route('training.report.create', ['training' => $training->id]), '/') . '"/s', $page);
+        $this->assertMatchesRegularExpression('/vt-headbtns.*?data-vt-comment.*?fa-plus"><\/i><span class="vt-lbl-create"> Create<\/span><\/button>.*?href="' . preg_quote(route('training.report.create', ['training' => $training->id]), '/') . '"/s', $page);
         $student = $this->actingAs($training->user)->get(route('training.show', $training->id))->getContent();
-        $this->assertStringContainsString('fa-hand"></i> Student actions</button>', $student);
+        $this->assertStringContainsString('fa-hand"></i><span class="vt-lbl-actions"> Student actions</span></button>', $student);
         // The student cannot open the mentor's profile, so the mentor's name is not a link for them (4 Dec).
         $this->assertMatchesRegularExpression('/<dt>Mentor<\/dt><dd>' . preg_quote(e($mentor->name), '/') . '<\/dd>/', $student);
 
@@ -1578,9 +1705,12 @@ class VatssaTheoryReviewTest extends TestCase
     {
         $atm = $this->staff('atc-training-manager');
         $training = $this->waiting();
+        // Waiving it is in More actions, not in the header (4 Dec).
+        $this->actingAs($atm)->get(route('training.show', $training->id))->assertSee('Waive Discord requirement')->assertDontSee('>Waive</button>', false);
         $this->actingAs($atm)->post(route('vatssa.training.requirement', $training->id), ['what' => 'discord', 'reason' => 'Lives offline'])->assertSessionHasNoErrors();
         $this->assertNotNull(VatssaTrainingMeta::peek($training->fresh())->discord_override_by);
         $this->actingAs($atm)->get(route('training.show', $training->id))->assertSee('Remove Discord waiver');
+        $this->assertStringNotContainsString('data-bs-target="#vtDiscord"', $this->actingAs($atm)->get(route('training.show', $training->id))->getContent(), 'Once waived, only the undo is offered.');
         $this->actingAs($atm)->post(route('vatssa.training.requirement', [$training->id, 'what' => 'discord', 'undo' => 1]))->assertSessionHasNoErrors();
         $this->assertNull(VatssaTrainingMeta::peek($training->fresh())->discord_override_by);
 
@@ -1601,6 +1731,18 @@ class VatssaTheoryReviewTest extends TestCase
         $this->actingAs($atm)->post(route('vatssa.training.attempts.revoke', $theory->id))->assertSessionHasNoErrors();
         $this->assertSame([4], $set, '5 allowed minus 2 granted is 3, but 4 are used: 4.');
         $this->assertSame(0, (int) VatssaTrainingMeta::peek($theory->fresh())->attempts_granted);
+    }
+
+    #[Test]
+    public function the_steps_show_waiting_for_a_mentor_on_the_priority_list(): void
+    {
+        [$training] = $this->active();
+        $training->mentors()->detach();
+        VatssaTrainingMeta::whereKey($training->id)->update(['mentor_lost_at' => now()->subDay()]);
+        $page = $this->actingAs($training->user)->get(route('training.show', $training->id))->assertOk()->getContent();
+        // The current step is Waiting for a mentor, not Training (4 Dec).
+        $this->assertStringContainsString('<li class="current">Waiting for a mentor (priority list)</li>', $page);
+        $this->assertStringContainsString('<li class="">Training</li>', $page);
     }
 
     #[Test]

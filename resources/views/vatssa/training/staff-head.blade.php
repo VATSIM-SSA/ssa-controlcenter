@@ -71,7 +71,7 @@
                 : ($shDiscord === VatssaDiscordGate::IN ? '<span class="vt-pill passed"><i class="fab fa-discord"></i>On Discord</span>'
                 : ($shDiscord === VatssaDiscordGate::UNKNOWN ? '<span class="vt-pill muted"><i class="fab fa-discord"></i>Not checked yet</span>'
                 : '<span class="vt-pill danger"><i class="fab fa-discord"></i>' . ($shDiscord === VatssaDiscordGate::LEFT ? 'Left Discord' : 'Not on Discord') . '</span>')))
-                . (! $shMeta->discord_override_by && $vt->can->override ? ' <button type="button" class="btn btn-link btn-sm p-0 small" data-bs-toggle="modal" data-bs-target="#vtDiscord" title="The student can stay in training without being on the VATSSA Discord">Waive</button>' : '')] : null,
+                ] : null, // waiving it is in More actions (4 Dec)
         ]);
     @endphp
     {{-- Level 1: who, and the Request button. --}}
@@ -98,10 +98,10 @@
         <div class="vt-headbtns">
             <a href="{{ route('user.show', $training->user_id) }}" class="btn btn-outline-secondary" title="Member page" aria-label="Member page"><i class="fas fa-user"></i></a>
             <a href="https://stats.vatsim.net/stats/{{ $training->user_id }}" target="_blank" class="btn btn-outline-secondary" title="VATSIM stats" aria-label="VATSIM stats"><i class="fas fa-chart-simple"></i></a>
-            @if($shCanComment)<button type="button" class="btn btn-outline-success" data-vt-comment><i class="fas fa-comment"></i> Add comment</button>@endif
+            @if($shCanComment)<button type="button" class="btn btn-outline-success" data-vt-comment title="Add comment"><i class="fas fa-comment"></i><span class="vt-lbl-create"> Add comment</span></button>@endif
             @if($shCanReport)
                 <div class="dropdown">
-                    <button type="button" class="btn btn-success dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i class="fas fa-plus"></i> Create</button>
+                    <button type="button" class="btn btn-success dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i class="fas fa-plus"></i><span class="vt-lbl-create"> Create</span></button>
                     <ul class="dropdown-menu dropdown-menu-end shadow">
                         @foreach($shCreate as [$label, $icon, $kind, $target])
                             <li>@if($kind === 'href')<a class="dropdown-item" href="{{ $target }}"><i class="fas {{ $icon }} me-1"></i> {{ $label }}</a>

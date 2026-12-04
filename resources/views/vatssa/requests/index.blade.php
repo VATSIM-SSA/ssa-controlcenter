@@ -40,7 +40,7 @@
             <tr data-group="{{ \App\Services\VatssaPipelines::of($t) }}" data-type="{{ $r->type }}" data-search="{{ strtolower($r->student?->name . ' ' . $r->user_id . ' ' . $r->message) }}">
                 <td class="text-nowrap"><span class="vt-action special {{ $age > 7 ? 'late' : '' }}"><i class="fas {{ $r->icon() }}"></i>{{ $r->label() }}</span></td>
                 <td class="vt-muted">{{ \App\Services\VatssaPipelines::of($t) }}</td>
-                <td><a href="{{ route('training.show', $r->training_id) }}" class="fw-semibold">{{ $r->student?->name }}</a><div class="small vt-muted">{{ $r->user_id }}</div></td>
+                <td><a href="{{ route('training.show', $r->training_id) }}" class="fw-semibold">{{ $r->student?->name }}</a><div class="small">@if($r->student && Auth::user()->can('view', $r->student))<a href="{{ route('user.show', $r->user_id) }}" class="vt-muted" title="Member page">{{ $r->user_id }}</a>@else<span class="vt-muted">{{ $r->user_id }}</span>@endif</div></td>
                 <td class="small">@if((int) $t->type === 1){{ \App\Http\Controllers\TrainingController::$types[1]['text'] }}@else<span class="vt-pill overridden">{{ \App\Http\Controllers\TrainingController::$types[$t->type]['text'] ?? '' }}</span>@endif@if($t->getInlineRatings() !== \App\Services\VatssaPipelines::of($t)) <span class="vt-muted">{{ $t->getInlineRatings() }}</span>@endif<div class="vt-muted">{{ $t->status->label() }}</div></td>
                 <td class="small" style="max-width: 28rem">{{ \Illuminate\Support\Str::limit($r->message, 160) }}@if($r->until)<div class="vt-muted">Until {{ $r->until->toEuropeanDate() }}</div>@endif</td>
                 <td class="small text-nowrap">{{ $r->creator?->name ?? 'Control Center' }}</td>

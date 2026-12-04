@@ -81,7 +81,7 @@
 @if($exam->isNotEmpty())
 <x-vatssa.card class="vt-open-section" :collapsible="true" title="Awaiting exam" icon="fa-flag-checkered" :count="$exam->count()">
         <div class="table-responsive"><table class="table table-hover vt-table mb-0">
-            <thead class="table-light"><tr><th>Pipeline</th><th>Student</th><th>Type</th><th>Mentor</th><th>Started</th><th>Area</th><th></th></tr></thead>
+            <thead class="table-light"><tr><th>Pipeline</th><th>Student</th><th>Type</th><th>Mentor</th><th>Last report</th><th>Area</th><th></th></tr></thead>
             <tbody>
             @foreach($byPipeline($exam) as $t)
                 <tr {!! $rowAttrs($t) !!}>
@@ -89,7 +89,8 @@
                     @include('vatssa.partials.student-cell', ['rows' => $openBy->get($t->id, collect())])
                     <td>{!! $ratingOf($t) !!}</td>
                     <td>{{ $t->getInlineMentors() ?: '–' }}</td>
-                    <td>{{ $t->started_at?->toEuropeanDate() ?? '–' }}</td>
+                    @php $last = $lastReport($t); $quiet = $last ? (int) $last->diffInDays(now(), true) : null; @endphp
+                    <td>@if($last){{ $last->toEuropeanDate() }}<div class="small {{ $quiet > 21 ? 'text-danger' : 'vt-muted' }}">{{ $quiet }} days ago</div>@else<span class="vt-muted">None yet</span>@endif</td>
                     <td>{{ $t->area?->name }}</td>
                     <td class="text-end">{!! $open($t) !!}</td>
                 </tr>
@@ -125,7 +126,7 @@
 @if($needsMentor->isNotEmpty())
 <x-vatssa.card class="vt-open-section" :collapsible="true" title="Priority: needs a mentor" icon="fa-bolt" :count="$needsMentor->count()" :alert="true" note="Lost a mentor, or moved here; ahead of the waiting list, oldest first">
         <div class="table-responsive"><table class="table table-hover vt-table mb-0">
-            <thead class="table-light"><tr><th>Pipeline</th><th>Student</th><th>Type</th><th>On priority since</th><th>Last report</th><th>Area</th><th></th></tr></thead>
+            <thead class="table-light"><tr><th>Pipeline</th><th>Student</th><th>Type</th><th>On priority since</th><th></th><th>Area</th><th></th></tr></thead>
             <tbody>
             @foreach($needsMentor as $t)
                 @php $lost = $metas[$t->id]->mentor_lost_at; @endphp
@@ -134,7 +135,7 @@
                     @include('vatssa.partials.student-cell', ['rows' => $openBy->get($t->id, collect())])
                     <td>{!! $ratingOf($t) !!} <span class="small vt-muted">· {{ $t->status->label() }}</span></td>
                     <td>{{ $lost?->toEuropeanDate() }}<div class="small text-danger">{{ (int) $lost?->diffInDays(now(), true) }} days{{ $metas[$t->id]->priority_reason ? ' · ' . $metas[$t->id]->priority_reason : '' }}</div></td>
-                    <td>{{ $lastReport($t)?->toEuropeanDate() ?? '–' }}</td>
+                    <td></td>
                     <td>{{ $t->area?->name }}</td>
                     <td class="text-end text-nowrap"><a href="{{ route('training.show', $t->id) }}?vt=vtAssign" class="btn btn-sm btn-primary me-1">Assign mentor</a>{!! $open($t) !!}</td>
                 </tr>
@@ -147,7 +148,7 @@
 @if($waiting->isNotEmpty())
 <x-vatssa.card class="vt-open-section" :collapsible="true" title="Waiting for a mentor" icon="fa-hourglass-half" :count="$waiting->count()" note="Queue-date order: theory passed, or applied if later">
         <div class="table-responsive"><table class="table table-hover vt-table mb-0">
-            <thead class="table-light"><tr><th style="width: 3.5rem">#</th><th>Pipeline</th><th>Student</th><th>Type</th><th>Waiting since</th><th>Area</th><th></th></tr></thead>
+            <thead class="table-light"><tr><th>Pipeline</th><th>Student</th><th>Type</th><th>Waiting since</th><th></th><th>Area</th><th></th></tr></thead>
             <tbody>
             @foreach($waiting->groupBy('vatssa_group')->sortBy(fn ($set, $g) => array_search($g, VatssaPipelines::ALL, true)) as $group => $set)
                 {{-- The place counts every area of the pipeline, as on the training page (2 Dec), even for a coordinator who sees only some. --}}
@@ -155,12 +156,12 @@
                 @foreach($set->sortBy(fn ($t) => $places[$t->id] ?? PHP_INT_MAX)->values() as $t)
                     @php $meta = $metas[$t->id]; $since = VatssaPipelines::since($t, $meta); $days = (int) $since->diffInDays(now(), true); @endphp
                     <tr {!! $rowAttrs($t) !!}>
-                        <td><span class="vt-pill muted">{{ isset($places[$t->id]) ? $places[$t->id] + 1 : '–' }}</span></td>
-                        <td class="vt-muted">{{ $t->vatssa_group }}</td>
+                        <td class="vt-muted text-nowrap"><span class="vt-pill muted me-1" title="Place in the list">#{{ isset($places[$t->id]) ? $places[$t->id] + 1 : '–' }}</span>{{ $t->vatssa_group }}</td>
                         @include('vatssa.partials.student-cell', ['rows' => $openBy->get($t->id, collect())])
                         <td>{!! $ratingOf($t) !!}
                             <div class="mt-1"><span class="vt-pill {{ $meta->theory_state }}">{{ \App\Models\VatssaTrainingMeta::label($meta->theory_state) }}</span></div></td>
                         <td>{{ $since->toEuropeanDate() }}<div class="small {{ $days > 90 ? 'text-danger' : ($days > 45 ? 'text-warning' : 'vt-muted') }}">{{ $days }} days</div></td>
+                        <td></td>
                         <td>{{ $t->area?->name }}</td>
                         <td class="text-end text-nowrap">@can('vatssaQueueDate', $t)<a href="{{ route('training.show', $t->id) }}?vt=vtMove" class="btn btn-sm btn-outline-secondary me-1" title="Change this student's place in the list"><i class="fas fa-up-down"></i> Move</a>@endcan{!! $open($t) !!}</td>
                     </tr>

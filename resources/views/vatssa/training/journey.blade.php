@@ -5,7 +5,11 @@
     if ($training) {
         $done = $meta->theoryDone();
         $status = $training->status->value;
+        // Without a mentor (the priority list, or on leave after losing one) the student is waiting for a mentor
+        // again, not training (4 Dec).
+        $noMentor = \App\Services\VatssaPipelines::inTraining($training) && $training->mentors->isEmpty();
         $step = match (true) {
+            $noMentor => 2,
             $status >= 3 => 4,
             $status === 2 => 3,
             $done => 2,
@@ -13,7 +17,7 @@
         };
     }
     $checkout = $training && \App\Services\VatssaTrainingRules::mentorFinishes($training); // the mentor's OK finishes it; a checkout is optional
-    $steps = ['Applied', 'Theory', 'Waiting for a mentor', 'Training', ...($checkout ? ($step === 4 ? [\App\Services\VatssaTrainingRules::isFss($training) ? 'Training session' : 'Checkout'] : []) : ['Exam'])];
+    $steps = ['Applied', 'Theory', ($training && \App\Services\VatssaPipelines::isPriority($training)) ? 'Waiting for a mentor (priority list)' : 'Waiting for a mentor', 'Training', ...($checkout ? ($step === 4 ? [\App\Services\VatssaTrainingRules::isFss($training) ? 'Training session' : 'Checkout'] : []) : ['Exam'])];
 @endphp
 @if($passedToday)
     {{-- On the day of a passed practical exam (Daniël, 2 Dec). --}}

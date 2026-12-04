@@ -49,6 +49,8 @@ class VatssaTheorySync extends Command
             } catch (VatssaMoodleException $e) {
                 $this->warn('Training ' . $training->id . ': ' . $e->getMessage());
             }
+            // No exam linked, sync failing, out of attempts: a special task each (4 Dec).
+            $flow->flagProblems($training->fresh());
         }
 
         return self::SUCCESS;

@@ -104,6 +104,10 @@
     /* Training page, 4 Dec: the Actions card, the shortcuts and the one tabbed box. */
     .vt-src { display: none !important; }
     .vt-actions-title { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); margin-bottom: .6rem; }
+    /* Narrow header (4 Dec): first Create and Add comment, then the actions menu, show only their icon. */
+    .vt-head { container-type: inline-size; }
+    @container (max-width: 560px) { .vt-lbl-create { display: none; } }
+    @container (max-width: 430px) { .vt-lbl-actions { display: none; } }
     .vt-headbtns { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: flex-end; }
     .vt-headbtns .btn { padding: .4rem .85rem; font-size: .9rem; font-weight: 600; line-height: 1.4; }
     .vt-headbtns .btn.vt-cta { padding: .4rem .95rem; box-shadow: none; }
@@ -140,6 +144,13 @@
     /* Filters under the column headers, as the standard CC tables (4 Dec). */
     .vt-filterrow th { padding-top: .45rem !important; padding-bottom: .55rem !important; vertical-align: middle; font-weight: 400; text-transform: none; letter-spacing: 0; }
     .vt-filterrow .form-control, .vt-filterrow .form-select { min-width: 7rem; }
+    /* Open requests (4 Dec): every section has seven columns of the same width, so they line up down the page. */
+    .vt-open-section table { table-layout: fixed; width: 100%; }
+    .vt-open-section table th:nth-child(1) { width: 8%; } .vt-open-section table th:nth-child(2) { width: 24%; }
+    .vt-open-section table th:nth-child(3) { width: 13%; } .vt-open-section table th:nth-child(4) { width: 13%; }
+    .vt-open-section table th:nth-child(5) { width: 13%; } .vt-open-section table th:nth-child(6) { width: 13%; }
+    .vt-open-section table th:nth-child(7) { width: 16%; }
+    .vt-open-section table td { overflow-wrap: anywhere; }
     /* Pipeline picker, option A (4 Dec). */
     .vt-seg { display: inline-flex; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: thin; gap: 2px; padding: 4px; border-radius: 999px; border: 1px solid var(--bs-border-color); background: var(--bs-body-bg); }
     .vt-seg button { flex: 0 0 auto; white-space: nowrap; display: inline-flex; align-items: center; gap: .45rem; padding: .4rem 1rem; border: 0; border-radius: 999px; background: transparent; font-weight: 600; color: var(--bs-secondary-color); }
@@ -171,15 +182,20 @@
     .vt-table td > .vt-action { margin: 0; vertical-align: middle; }
     button.vt-action { cursor: pointer; }
     button.vt-action:hover { filter: brightness(1.2); }
-    .vt-needs { border: 1px solid color-mix(in srgb, #8e5cf0 40%, transparent); background: color-mix(in srgb, #8e5cf0 8%, transparent); border-radius: .5rem; padding: .5rem .75rem; }
-    /* A special request in Action needed is green, as everywhere else (4 Dec). */
-    .vt-needs .row-item.special { border-left: 3px solid #1f9d55; padding-left: .6rem; background: color-mix(in srgb, #1f9d55 7%, transparent); border-radius: .35rem; }
-    .vt-needs .row-item.special > i { color: #1f9d55; }
-    .vt-needs .row-item.special .btn { border-color: #1f9d55; color: #1f9d55; }
-    .vt-needs .lbl { font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #b794ff; margin-bottom: .25rem; }
-    .vt-needs .row-item { display: flex; gap: .6rem; align-items: flex-start; padding: .4rem 0; border-top: 1px solid color-mix(in srgb, #8e5cf0 20%, transparent); }
-    .vt-needs .row-item:first-of-type { border-top: 0; }
-    .vt-needs .row-item > i { margin-top: .25rem; color: #b794ff; width: 1rem; text-align: center; }
+    /* Action needed (4 Dec): each request its own block. Routine requests purple, special ones green. */
+    .vt-needs { border: 0; background: transparent; padding: 0; }
+    .vt-needs .lbl { font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); margin-bottom: .4rem; }
+    .vt-needs .row-item { display: flex; gap: .7rem; align-items: center; padding: .6rem .8rem; margin-bottom: .45rem; border-radius: .5rem;
+        border: 1px solid color-mix(in srgb, #8e5cf0 40%, transparent); border-left: 4px solid #8e5cf0; background: color-mix(in srgb, #8e5cf0 9%, transparent); }
+    .vt-needs .row-item > i { color: #b794ff; width: 1.1rem; text-align: center; font-size: 1rem; }
+    .vt-needs .row-item .btn { border-color: #8e5cf0; color: #b794ff; }
+    .vt-needs .row-item .btn:hover { background: #8e5cf0; color: #fff; }
+    .vt-needs .row-item.special { border-color: color-mix(in srgb, #1f9d55 45%, transparent); border-left-color: #1f9d55; background: color-mix(in srgb, #1f9d55 11%, transparent); }
+    .vt-needs .row-item.special > i { color: #3ccf7f; }
+    .vt-needs .row-item.special .btn { border-color: #1f9d55; color: #3ccf7f; }
+    .vt-needs .row-item.special .btn:hover { background: #1f9d55; color: #fff; }
+    .vt-who { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; font-size: .75rem; font-weight: 700; padding: .25rem .65rem; border-radius: 999px;
+        color: #3ccf7f; background: color-mix(in srgb, #1f9d55 16%, transparent); border: 1px solid color-mix(in srgb, #1f9d55 45%, transparent); }
     .vt-taskpill { font-size: .72rem; padding: .05rem .4rem; border-radius: 1rem; background: color-mix(in srgb, #8e5cf0 18%, transparent); color: #b794ff; white-space: nowrap; }
     /* Staff bar on the training page */
     .vt-head .who { font-size: 1.35rem; font-weight: 700; line-height: 1.2; }

@@ -124,12 +124,15 @@
         if ($saBackToTheory) { $saMenu['Theory'][] = [$vt->inTheory ? 'Undo the override' : 'Back to the Theory stage', 'fa-rotate-left', '#vtClear', 'danger', 'Undoes the theory override'];}
     }
 
-    // Every override can be undone (Daniël, 4 Dec).
+    // Overrides, and undoing them (Daniël, 4 Dec: every override can be undone).
+    if ($vt->can->override && $saOpen && ! $vt->meta->discord_override_by) {
+        $saMenu['Overrides'][] = ['Waive Discord requirement', 'fa-user-shield', '#vtDiscord', null, 'The student can stay in training without being on the VATSSA Discord'];
+    }
     if ($vt->can->override && $vt->meta->discord_override_by) {
-        $saMenu['Undo an override'][] = ['Remove Discord waiver', 'fa-rotate-left', 'form:' . route('vatssa.training.requirement', [$training->id, 'what' => 'discord', 'undo' => 1]), 'danger', 'The student must be on the VATSSA Discord again'];
+        $saMenu['Overrides'][] = ['Remove Discord waiver', 'fa-rotate-left', 'form:' . route('vatssa.training.requirement', [$training->id, 'what' => 'discord', 'undo' => 1]), 'danger', 'The student must be on the VATSSA Discord again'];
     }
     if ($vt->can->override && (int) $vt->meta->attempts_granted > 0) {
-        $saMenu['Undo an override'][] = ['Take back extra attempts', 'fa-rotate-left', 'form:' . route('vatssa.training.attempts.revoke', $training->id), 'danger', (int) $vt->meta->attempts_granted . ' granted; attempts already used stay counted'];
+        $saMenu['Overrides'][] = ['Take back extra attempts', 'fa-rotate-left', 'form:' . route('vatssa.training.attempts.revoke', $training->id), 'danger', (int) $vt->meta->attempts_granted . ' granted; attempts already used stay counted'];
     }
     if (! empty($saRare ?? [])) { $saMenu['Other'] = $saRare; }
 @endphp
