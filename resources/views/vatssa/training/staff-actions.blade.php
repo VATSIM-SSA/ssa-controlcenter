@@ -63,6 +63,11 @@
     } elseif (($saWaiting || $saPriority) && ! $saHasMentor) {
         $saNextText = $saPriority ? 'On the priority list: assign the next free mentor here first.' : ($saPosition ? 'Number ' . $saPosition[0] . ' of ' . $saPosition[1] . ' on the ' . $vt->pipeline . ' waiting list.' : 'On the waiting list.');
         if ($saCanUpdate && $saFreeMentors->isNotEmpty()) { $saNext = ['Assign mentor', 'fa-user-plus', '#vtAssign', 'primary']; }
+        // No mentor in this area at all (4 Dec): say so, with the button shown but greyed out, instead of hiding it.
+        elseif ($saCanUpdate) {
+            $saNextText .= ' No one in ' . $training->area?->name . ' has the mentor role yet: give someone the mentor role for this area, then assign them.';
+            $saNext = ['Assign mentor', 'fa-user-plus', null, 'primary'];
+        }
     } elseif ($saCanUpdate && $saCompleteWhole && $saByKey->has('Complete')) {
         [$saNext, $saNextText] = [['Complete training', 'fa-check', '#vtStatusComplete', 'success'], \App\Services\VatssaTrainingRules::mentorFinishes($training)
             ? (\App\Services\VatssaTheoryStage::mentorSaidReady($training) ? 'The mentor says the student is ready. No ' . \App\Services\VatssaTrainingRules::checkoutName($training) . ' needed.'
@@ -149,7 +154,9 @@
         <div class="vt-next">
             <div class="txt"><span class="lbl">Next</span>{{ $saNextText ?? 'Nothing waiting on staff.' }}</div>
             <div class="acts">
-                @if($saNext)
+                @if($saNext && $saNext[2] === null)
+                    <button type="button" class="btn btn-success" disabled title="No mentor in this area yet"><i class="fas {{ $saNext[1] }}"></i> {{ $saNext[0] }}</button>
+                @elseif($saNext)
                     <button type="button" class="btn btn-{{ $saNext[3] === 'primary' ? 'success' : $saNext[3] }}" data-bs-toggle="modal" data-bs-target="{{ $saNext[2] }}"><i class="fas {{ $saNext[1] }}"></i> {{ $saNext[0] }}</button>
                 @endif
                 @foreach($saAlso as [$alsoLabel, $alsoIcon, $alsoHref, $alsoTone])

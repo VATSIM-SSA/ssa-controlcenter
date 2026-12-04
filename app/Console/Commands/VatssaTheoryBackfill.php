@@ -67,7 +67,11 @@ class VatssaTheoryBackfill extends Command
         $trainings = Training::where('status', '>=', TrainingStatus::IN_QUEUE->value)->with(['ratings', 'mentors', 'user'])->orderBy('id')->get();
 
         // The real pass dates (4 Dec): read every student's attempts from Moodle first. With the stage off
-        // they are only stored; nothing else changes. A dry run reads them too, so it shows the real dates.
+        // they are only stored; nothing else changes. A dry run reads them too, so it shows the real dates,
+        // inside a transaction that is rolled back at the end: it leaves nothing behind, and can run on production.
+        if ($this->option('dry-run')) {
+            DB::beginTransaction();
+        }
         if (! $this->option('skip-moodle')) {
             if (! app(VatssaMoodleClient::class)->configured()) {
                 $this->warn('Moodle is not configured: no attempts read, so theory dates come only from results already in CC.');
@@ -97,6 +101,9 @@ class VatssaTheoryBackfill extends Command
         $this->table(['Training', 'CID', 'Now', 'Becomes', 'Theory', 'Queue date', 'Also'], $rows);
         $moved = $this->moveOldTasks((bool) $this->option('dry-run'));
         $this->info(($this->option('dry-run') ? 'Would move ' : 'Moved ') . $moved . ' open upstream task(s) over as requests.');
+        if ($this->option('dry-run')) {
+            DB::rollBack(); // the Moodle results it read go too
+        }
         $this->info(($this->option('dry-run') ? 'Would bring in ' : 'Brought in ') . count($rows) . ' training(s). No emails are sent.');
 
         return self::SUCCESS;

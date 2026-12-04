@@ -849,6 +849,10 @@ class VatssaTheoryReviewTest extends TestCase
             };
         }]);
 
+        $this->artisan('vatssa:theory-backfill --dry-run')->assertSuccessful();
+        $this->assertSame(0, VatssaTheoryResult::count(), 'The dry run reads Moodle but keeps nothing.');
+        $this->assertSame(0, VatssaTrainingMeta::count());
+
         $this->artisan('vatssa:theory-backfill')->assertSuccessful();
         $meta = VatssaTrainingMeta::find($passed->id);
         $this->assertSame(VatssaTrainingMeta::PASSED, $meta->theory_state);
