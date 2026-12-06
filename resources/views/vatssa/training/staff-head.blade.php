@@ -72,6 +72,14 @@
                 : ($shDiscord === VatssaDiscordGate::UNKNOWN ? '<span class="vt-pill muted"><i class="fab fa-discord"></i>Not checked yet</span>'
                 : '<span class="vt-pill danger"><i class="fab fa-discord"></i>' . ($shDiscord === VatssaDiscordGate::LEFT ? 'Left Discord' : 'Not on Discord') . '</span>')))
                 ] : null, // waiving it is in More actions (4 Dec)
+            // Every training that has, or ever had, a mentor, and every student with any no-show on record (Daniël, 6 Dec).
+            ($training->mentors->isNotEmpty() || $vt->noShows->isNotEmpty() || $vt->earlierNoShows->isNotEmpty()
+                || $training->activities()->where('type', 'MENTOR')->whereNotNull('new_data')->exists())
+                ? ['No-shows', (function () use ($vt) { $n = $vt->noShows->whereNull('removed_at')->count(); $e = $vt->earlierNoShows->whereNull('removed_at')->count();
+                    return '<span class="vt-pill ' . \App\Models\VatssaNoShow::tone($n) . '"><i class="fas fa-user-xmark"></i>' . $n . ' of ' . \App\Models\VatssaNoShow::LIMIT . '</span>'
+                        . ($e > 0 ? ' <span class="vt-pill muted" title="On earlier trainings of this student">+' . $e . ' earlier</span>' : '')
+                        . ($n + $e > 0 || $vt->noShows->isNotEmpty() ? ' <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-bs-toggle="modal" data-bs-target="#vtNoShows">Details</button>' : ''); })()]
+                : null,
         ]);
     @endphp
     {{-- Level 1: who, and the Request button. --}}
@@ -122,7 +130,7 @@
     </div>
     @if(true) {{-- everyone: email and Discord are key facts --}}
         @php
-            $shContact = ['Email', 'Discord'];
+            $shContact = ['Email', 'Discord', 'No-shows']; // no-shows next to Discord (6 Dec)
             // CID and Training, then how to reach the student, then the list place, leave or closing; the mentor last.
             $shKey = array_merge(array_slice(array_values($shKey), 0, 2), array_values(array_filter($shMore, fn ($row) => in_array($row[0], $shContact, true))), array_slice(array_values($shKey), 2));
             $shMore = array_values(array_filter($shMore, fn ($row) => ! in_array($row[0], $shContact, true)));

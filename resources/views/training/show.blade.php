@@ -7,6 +7,7 @@
             <a href="{{ route('training.action.close', $training->id) }}" onclick="return confirm('Are you sure you want to close your training?')" class="btn btn-danger"><i class="fas fa-xmark"></i> Close my training</a>
         @endcan
         @include('vatssa.training.training-dialogs') {{-- VATSSA --}}
+        @isset($vt) @include('vatssa.training.no-shows') @endisset {{-- VATSSA --}}
         @can('togglePreTrainingCompleted', $training)
             @if($training->pre_training_completed)
                 <a href="{{ route('training.action.pretraining', $training->id) }}" onclick="return confirm('Are you sure you want to mark this pre-training as not completed?')" class="btn btn-primary"><i class="fas fa-xmark"></i> Mark pre-training as not completed</a>

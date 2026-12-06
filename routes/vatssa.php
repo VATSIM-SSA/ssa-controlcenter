@@ -3,6 +3,7 @@
 use App\Http\Controllers\VatssaDiscordRuleController;
 use App\Http\Controllers\VatssaDiscordSyncController;
 use App\Http\Controllers\VatssaGroupController;
+use App\Http\Controllers\VatssaNoShowController;
 use App\Http\Controllers\VatssaPauseController;
 use App\Http\Controllers\VatssaRequestController;
 use App\Http\Controllers\VatssaTheoryAdminController;
@@ -36,6 +37,8 @@ Route::prefix('training/{training}/vatssa')->name('vatssa.training.')->group(fun
     Route::post('/priority', [VatssaTheoryController::class, 'priority'])->name('priority');
     Route::post('/pause', [VatssaPauseController::class, 'pause'])->name('pause');
     Route::post('/resume', [VatssaPauseController::class, 'resume'])->name('resume');
+    Route::post('/no-show', [VatssaNoShowController::class, 'store'])->name('no-show');
+    Route::post('/no-show/{noShow}/remove', [VatssaNoShowController::class, 'destroy'])->name('no-show.remove');
 });
 // Requests and tasks: on the training's row on Open requests and on the training page (VatssaRequestController).
 Route::post('/training/{training}/vatssa/request', [VatssaRequestController::class, 'store'])->middleware('throttle:20,60')->name('vatssa.training.request');

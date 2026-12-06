@@ -195,7 +195,7 @@ class VatssaTheoryController extends Controller
      */
     public function linkMoodle(Request $request, Training $training, VatssaMoodleClient $moodle): RedirectResponse
     {
-        $this->authorize('vatssaOverride', $training);
+        $this->authorize('vatssaMoodleLink', $training);
         if (! $this->theory->inTheoryStage($training)) {
             return back()->withErrors('Only for a training in the Theory stage.');
         }

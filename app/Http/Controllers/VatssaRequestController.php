@@ -112,6 +112,13 @@ class VatssaRequestController extends Controller
             }
         }
 
+        // Done on a No-show request counts it (Daniël, 6 Dec); declining it means it was not a no-show.
+        if ($req->type === 'no_show') {
+            if (Auth::user()->cannot('update', $training)) {
+                return back()->withErrors('Only staff who manage this training can count a no-show.');
+            }
+            app(\App\Services\VatssaNoShows::class)->add($training, null, $req->message, Auth::user(), $req->id);
+        }
         if ($req->type === 'not_responding') {
             if (Auth::user()->cannot('update', $training)) {
                 return back()->withErrors('Only staff who manage this training can send the activity check.');

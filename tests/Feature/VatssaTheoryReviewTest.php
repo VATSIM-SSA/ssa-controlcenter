@@ -16,6 +16,8 @@ use App\Models\TrainingInterest;
 use App\Models\User;
 use App\Models\VatssaEmailLog;
 use App\Models\VatssaRequest;
+use App\Models\VatssaNoShow;
+use App\Services\VatssaNoShows;
 use App\Models\VatssaStaffAlert;
 use App\Models\VatssaTheoryExam;
 use App\Models\VatssaTheoryResult;
@@ -344,6 +346,8 @@ class VatssaTheoryReviewTest extends TestCase
         $other = User::factory()->create();
         Queue::fake();
         $this->fakeMoodle(fn () => [], username: (string) $other->id);
+        // Admins only (6 Dec): the ATC Training Manager keeps the other theory overrides but not this.
+        $this->actingAs($this->staff('atc-training-manager'))->post(route('vatssa.training.moodle-link', $training->id), ['moodle_user_id' => 5])->assertForbidden();
         $this->actingAs($this->staff('admin'))->post(route('vatssa.training.moodle-link', $training->id), ['moodle_user_id' => 5])->assertSessionHasErrors();
         $this->assertSame(0, DB::table('vatssa_moodle_links')->count());
         Queue::assertNotPushed(VatssaTheoryJob::class, fn ($job) => $job->action === 'sync');
@@ -1830,5 +1834,99 @@ class VatssaTheoryReviewTest extends TestCase
         $this->assertStringNotContainsString('AREA-', $html('enrolled', $training->user));
         // A mentor's copy never carries the student's area text.
         $this->assertStringNotContainsString('AREA-', $html('mentor_assigned', $this->staff('mentor')));
+    }
+
+    // No-shows (6 Dec) -------------------------------------------------------------------------------
+
+    #[Test]
+    public function coordinators_count_no_shows_warn_at_two_and_raise_a_task_at_three(): void
+    {
+        config(['vatssa.theory_automation' => true]);
+        [$training, $mentor] = $this->active();
+        $coordinator = $this->staff('pipeline-coordinator');
+
+        // A mentor sees the count but cannot add one; the student cannot either.
+        $this->actingAs($mentor)->get(route('training.show', $training->id))->assertOk()->assertSee('0 of 3')->assertDontSee('id="vtNoShowAdd"', false);
+        $this->post(route('vatssa.training.no-show', $training->id), ['session_on' => now()->toDateString()])->assertForbidden();
+        $this->actingAs($training->user)->post(route('vatssa.training.no-show', $training->id), ['session_on' => now()->toDateString()])->assertForbidden();
+
+        $this->actingAs($coordinator)->get(route('training.show', $training->id))->assertOk()->assertSee('id="vtNoShowAdd"', false);
+        $this->post(route('vatssa.training.no-show', $training->id), ['session_on' => now()->addDay()->toDateString()])->assertSessionHasErrors('session_on');
+        $this->post(route('vatssa.training.no-show', $training->id), ['session_on' => now()->subDays(2)->toDateString(), 'note' => 'Agreed in the thread'])->assertSessionHasNoErrors();
+        $this->assertSame(1, VatssaNoShow::countFor($training->id));
+        Notification::assertNotSentTo($training->user, VatssaTemplatedNotification::class, fn ($n) => $n->key === 'no_show_warning');
+        $this->assertTrue($training->activities()->where('comment', 'like', 'No-show recorded for the session of%1 of 3. Agreed in the thread')->exists());
+
+        // The second comes from the mentor's request: Done counts it, and the student is warned once.
+        $req = VatssaRequest::create(['training_id' => $training->id, 'user_id' => $training->user_id, 'type' => 'no_show', 'message' => 'Missed Tuesday 19:00', 'created_by' => $mentor->id]);
+        $this->post(route('vatssa.requests.done', $req->id))->assertSessionHasNoErrors();
+        $this->assertSame(2, VatssaNoShow::countFor($training->id));
+        $this->assertSame($req->id, (int) VatssaNoShow::latest('id')->first()->request_id);
+        $this->assertCount(1, Notification::sent($training->user, VatssaTemplatedNotification::class, fn ($n) => $n->key === 'no_show_warning'));
+
+        // The third raises one task for staff; the training stays open.
+        $this->post(route('vatssa.training.no-show', $training->id), ['session_on' => now()->toDateString()]);
+        $this->assertSame(TrainingStatus::ACTIVE_TRAINING, $training->fresh()->status);
+        $task = VatssaRequest::open()->where('training_id', $training->id)->where('message', 'like', VatssaNoShows::TASK . '%')->sole();
+        $this->assertSame('other', $task->type);
+        $this->post(route('vatssa.training.no-show', $training->id), ['session_on' => now()->toDateString()]);
+        $this->assertSame(1, VatssaRequest::open()->where('message', 'like', VatssaNoShows::TASK . '%')->count(), 'One task while it is open.');
+        $this->assertCount(1, Notification::sent($training->user, VatssaTemplatedNotification::class, fn ($n) => $n->key === 'no_show_warning'));
+        $this->get(route('training.show', $training->id))->assertOk()->assertSee('4 of 3');
+
+        // An email on every no-show, each naming the policy: first a notice, the second the warning, then "may be closed".
+        $keys = collect(Notification::sent($training->user, VatssaTemplatedNotification::class))->pluck('key')->filter(fn ($k) => str_starts_with($k, 'no_show'))->values()->all();
+        $this->assertSame(['no_show_recorded', 'no_show_warning', 'no_show_limit', 'no_show_limit'], $keys);
+        $mail = app(\App\Services\VatssaMessageTemplates::class)->render('no_show_recorded', app(\App\Services\VatssaTrainingMail::class)->vars($training) + ['session' => '04/12/2026', 'no_shows' => '1', 'limit' => '3']);
+        $this->assertStringContainsString('VATSSA ATC Training Policy', implode(' ', $mail['lines']));
+        $this->assertStringContainsString('04/12/2026', implode(' ', $mail['lines']));
+    }
+
+    #[Test]
+    public function no_shows_from_earlier_trainings_are_remembered_on_the_new_one(): void
+    {
+        [$old, $mentor] = $this->active();
+        app(VatssaNoShows::class)->add($old, now()->subMonths(3), 'Missed the first session', $mentor);
+        DB::table('trainings')->where('id', $old->id)->update(['status' => TrainingStatus::CLOSED_BY_STAFF->value, 'closed_at' => now()->subMonth()]);
+        $new = $this->training(TrainingStatus::ACTIVE_TRAINING);
+        DB::table('trainings')->where('id', $new->id)->update(['user_id' => $old->user_id]);
+        $new = $new->fresh();
+        $new->mentors()->attach($mentor->id, ['expire_at' => now()->addYear()]);
+
+        $this->actingAs($this->staff('pipeline-coordinator'))->get(route('training.show', $new->id))->assertOk()
+            ->assertSee('0 of 3')->assertSee('+1 earlier')->assertSee('Earlier trainings')->assertSee('Missed the first session');
+        $this->assertSame(0, VatssaNoShow::countFor($new->id), 'The policy count is per training.');
+        // A closed training with a no-show still shows it; a student on the waiting list with no history does not.
+        $this->get(route('training.show', $old->id))->assertOk()->assertSee('1 of 3');
+        $this->get(route('training.show', $this->waiting()->id))->assertOk()->assertDontSee('No-shows</dt>', false);
+    }
+
+    #[Test]
+    public function a_no_show_is_removed_with_a_reason_and_kept_on_record(): void
+    {
+        [$training, $mentor] = $this->active();
+        $coordinator = $this->staff('pipeline-coordinator');
+        $noShow = app(VatssaNoShows::class)->add($training, now()->subDay(), null, $coordinator);
+        $other = $this->active()[0];
+
+        $this->actingAs($mentor)->post(route('vatssa.training.no-show.remove', [$training->id, $noShow->id]), ['reason' => 'Mentor was late'])->assertForbidden();
+        $this->actingAs($coordinator)->post(route('vatssa.training.no-show.remove', [$training->id, $noShow->id]), ['reason' => ''])->assertSessionHasErrors('reason');
+        $this->post(route('vatssa.training.no-show.remove', [$other->id, $noShow->id]), ['reason' => 'Wrong training'])->assertNotFound();
+        $this->post(route('vatssa.training.no-show.remove', [$training->id, $noShow->id]), ['reason' => 'Mentor cancelled late'])->assertSessionHasNoErrors();
+
+        $this->assertSame(0, VatssaNoShow::countFor($training->id));
+        $this->assertNotNull($noShow->fresh()->removed_at);
+        $this->assertTrue($training->activities()->where('comment', 'like', 'No-show removed%0 of 3 now. Reason: Mentor cancelled late')->exists());
+        $this->post(route('vatssa.training.no-show.remove', [$training->id, $noShow->id]), ['reason' => 'Again'])->assertNotFound();
+        $this->get(route('training.show', $training->id))->assertOk()->assertSee('Mentor cancelled late');
+    }
+
+    #[Test]
+    public function declining_a_no_show_request_counts_nothing(): void
+    {
+        [$training, $mentor] = $this->active();
+        $req = VatssaRequest::create(['training_id' => $training->id, 'user_id' => $training->user_id, 'type' => 'no_show', 'message' => 'Missed it', 'created_by' => $mentor->id]);
+        $this->actingAs($this->staff('pipeline-coordinator'))->post(route('vatssa.requests.decline', $req->id), ['note' => 'Session was not agreed 24 hours ahead'])->assertSessionHasNoErrors();
+        $this->assertSame(0, VatssaNoShow::countFor($training->id));
     }
 }

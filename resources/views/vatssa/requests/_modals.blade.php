@@ -40,7 +40,7 @@
                 <div class="modal-footer">
                     <a href="{{ route('training.show', $r->training_id) }}" class="btn btn-link me-auto">Open training</a>
                     <button type="button" class="btn btn-outline-danger" data-bs-toggle="collapse" data-bs-target="#vtRqDeclineForm{{ $r->id }}">Decline…</button>
-                    @php [$rqGo, $rqGoIcon] = ['loa' => ['Pause training', 'fa-pause'], 'close' => ['Close training', 'fa-xmark'], 'complete_ok' => ['Complete training', 'fa-check'], 'no_show' => ['Mark seen', 'fa-eye'], 'exam_result' => [str_starts_with((string) $r->message, \App\Models\VatssaRequest::EXAM_FAILED) ? 'Back to Active training' : 'Done', 'fa-check'], 'not_responding' => ['Send activity check', 'fa-envelope-circle-check'],
+                    @php [$rqGo, $rqGoIcon] = ['loa' => ['Pause training', 'fa-pause'], 'close' => ['Close training', 'fa-xmark'], 'complete_ok' => ['Complete training', 'fa-check'], 'no_show' => ['Count no-show', 'fa-user-xmark'], 'exam_result' => [str_starts_with((string) $r->message, \App\Models\VatssaRequest::EXAM_FAILED) ? 'Back to Active training' : 'Done', 'fa-check'], 'not_responding' => ['Send activity check', 'fa-envelope-circle-check'],
                         'exam_ready' => [$r->training && \App\Services\VatssaTrainingRules::mentorFinishes($r->training) ? 'Mark ready for the ' . \App\Services\VatssaTrainingRules::checkoutName($r->training) : 'Mark student ready for exam', 'fa-flag-checkered']][$r->type] ?? ['Done', 'fa-check']; @endphp
                     @if($r->type === 'solo')
                         {{-- No Done: the request closes by itself once the solo is issued (2 Dec). --}}

@@ -109,11 +109,10 @@
                 @php $last = $lastReport($t); $quiet = $last ? (int) $last->diffInDays(now(), true) : null; @endphp
                 <tr {!! $rowAttrs($t, $t->getInlineMentors()) !!}>
                     <td class="vt-muted">{{ $t->vatssa_group }}</td>
-                    @include('vatssa.partials.student-cell', ['rows' => $openBy->get($t->id, collect())])
+                    @include('vatssa.partials.student-cell', ['rows' => $openBy->get($t->id, collect()), 'check' => $checks->get($t->id)])
                     <td>{!! $ratingOf($t) !!}</td>
                     <td>{{ $t->getInlineMentors() ?: '–' }}</td>
-                    <td>@if($last){{ $last->toEuropeanDate() }}<div class="small {{ $quiet > 21 ? 'text-danger' : 'vt-muted' }}">{{ $quiet }} days ago</div>@else<span class="vt-muted">None yet</span>@endif
-                        @if($checks->has($t->id))<div><span class="vt-pill warn" title="Interest email sent; the training closes if not answered"><i class="fas fa-envelope-circle-check"></i>Activity check: answer by {{ \Illuminate\Support\Carbon::parse($checks[$t->id])->toEuropeanDate() }}</span></div>@endif</td>
+                    <td>@if($last){{ $last->toEuropeanDate() }}<div class="small {{ $quiet > 21 ? 'text-danger' : 'vt-muted' }}">{{ $quiet }} days ago</div>@else<span class="vt-muted">None yet</span>@endif</td>
                     <td>{{ $t->area?->name }}</td>
                     <td class="text-end">{!! $open($t) !!}</td>
                 </tr>

@@ -40,7 +40,7 @@ class VatssaRequest extends Model
         // Every exam report raises a task (Daniël, 4 Dec): a pass raises Ready to complete (and the Rating upgrade);
         // a failed, incomplete or postponed exam raises this one.
         'exam_result' => ['Exam result', 'fa-file-circle-check', 'Book the next step with the student, then mark it done.'],
-        'no_show' => ['No-show', 'fa-user-xmark', 'The student missed a session. It is on the timeline; marking it seen tells the mentor staff know.'],
+        'no_show' => ['No-show', 'fa-user-xmark', 'The student missed a session. Done counts it as a no-show (the training may close at 3); decline it if it does not count.'],
         'not_responding' => ['Student not responding', 'fa-envelope-circle-check', 'Send activity check emails the student to confirm they want to continue. Not confirmed within 14 days, the training closes and the mentor is freed.'],
         'visiting_endorsement' => ['Visiting endorsement', 'fa-id-card', 'Membership checks the visitor\'s history, then the ATC Training Manager creates the visiting endorsement on the Endorsements page. Without it the visitor cannot control. Only staff who can grant visiting endorsements can mark this done, and only once the student has one in CC.'],
         'rating_upgrade' => ['Rating upgrade', 'fa-circle-arrow-up', 'Mark it done once the DD, DDD or Membership Manager has upgraded the rating at VATSIM.'],

@@ -300,6 +300,8 @@ class VatssaTheoryStage
     private static function gates(): void
     {
         Gate::define('vatssaOverride', fn (User $user, Training $training) => $user->hasPermission('training.override'));
+        // Linking another Moodle account puts its results on this student: admins only (Daniël, 6 Dec).
+        Gate::define('vatssaMoodleLink', fn (User $user, Training $training) => $user->hasRole('admin'));
         Gate::define('vatssaQueueDate', fn (User $user, Training $training) => $user->hasPermission('training.queue.manage'));
         // With a training: only in its area (a role without an area covers them all). Daniël, 30 Nov.
         Gate::define('vatssaRequests', fn (User $user, ?Training $training = null) => $user->hasPermission('training.requests.handle', $training?->area));
@@ -598,6 +600,9 @@ class VatssaTheoryStage
                 'pipeline' => VatssaPipelines::of($training),
                 'requests' => $requests,
                 'openRequests' => $requests->where('status', VatssaRequest::OPEN),
+                'noShows' => \App\Models\VatssaNoShow::where('training_id', $training->id)->with('creator', 'remover')->latest('id')->get(),
+                'earlierNoShows' => \App\Models\VatssaNoShow::whereIn('training_id', Training::where('user_id', $training->user_id)->where('id', '<>', $training->id)->pluck('id'))
+                    ->with('creator', 'remover', 'training.ratings')->latest('id')->get(),
                 'can' => $can,
                 'barShown' => self::on() && ($can->update || $can->edit || $can->override),
             ]);

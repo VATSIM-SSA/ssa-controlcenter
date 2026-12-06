@@ -124,9 +124,16 @@
             $saMenu['Theory'][] = ['Pass by override', 'fa-forward', '#vtOverride', null, 'Counts as a pass of the rating'];
             if ($vt->exams->isNotEmpty() && ! ($saNext && $saNext[2] === '#vtAttempts')) { $saMenu['Theory'][] = ['Extra attempts', 'fa-plus', '#vtAttempts', null, null]; }
             $saMenu['Theory'][] = ['Sync Moodle now', 'fa-arrows-rotate', 'form:' . route('vatssa.training.moodle-retry', $training->id), null, 'Enrol again and read the attempts'];
-            $saMenu['Theory'][] = ['Link a Moodle account', 'fa-link', '#vtLink', null, 'When the Moodle username is not the CID'];
+            if (auth()->user()->can('vatssaMoodleLink', $training)) { $saMenu['Theory'][] = ['Link a Moodle account', 'fa-link', '#vtLink', null, 'Admins only: when the Moodle username is not the CID']; }
         }
         if ($saBackToTheory) { $saMenu['Theory'][] = [$vt->inTheory ? 'Undo the override' : 'Back to the Theory stage', 'fa-rotate-left', '#vtClear', 'danger', 'Undoes the theory override'];}
+    }
+
+    // No-shows (Daniël, 6 Dec): staff who manage the training add and remove them.
+    if ($vt->can->update && $saOpen) {
+        $saNoShows = $vt->noShows->whereNull('removed_at')->count();
+        $saMenu['No-shows'][] = ['Add no-show', 'fa-user-xmark', '#vtNoShowAdd', null, $saNoShows . ' of ' . \App\Models\VatssaNoShow::LIMIT . ' now'];
+        if ($saNoShows > 0) { $saMenu['No-shows'][] = ['Remove a no-show', 'fa-rotate-left', '#vtNoShows', null, null]; }
     }
 
     // Overrides, and undoing them (Daniël, 4 Dec: every override can be undone).
