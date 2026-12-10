@@ -5,19 +5,15 @@ namespace App\Services;
 use App\Models\Training;
 use App\Models\User;
 use App\Models\VatssaNoShow;
-use App\Models\VatssaRequest;
 use Carbon\Carbon;
 
 /**
- * The no-show counter (Daniël, 6 Dec). Staff add one directly, or by marking a mentor's No-show request
- * done. At the second the student is warned by email; at the third staff get a task to decide whether
- * to close the training. Nothing closes by itself. Every change is on the timeline.
+ * The no-show count (Daniël, 6 and 10 Dec). Staff add one directly, or by marking a mentor's No-show request
+ * done. A plain count: no limit and nothing automatic beyond an email to the student each time. Staff decide
+ * whether to close a training. Every change is on the timeline.
  */
 class VatssaNoShows
 {
-    /** The start of the third-no-show task, so it is raised once while open. */
-    public const TASK = 'Third no-show: close the training?';
-
     public function __construct(private VatssaTheory $theory, private VatssaTrainingMail $mail) {}
 
     public function add(Training $training, ?Carbon $sessionOn, ?string $note, User $by, ?int $requestId = null): VatssaNoShow
@@ -29,24 +25,14 @@ class VatssaNoShows
         ]);
         VatssaNoShow::forgetCounts();
         $count = VatssaNoShow::countFor($training->id);
-        $this->theory->log($training, sprintf('No-show recorded%s: %d of %d.%s', $sessionOn ? ' for the session of ' . $sessionOn->toEuropeanDate() : '',
-            $count, VatssaNoShow::LIMIT, $note ? ' ' . $note : ''), $by);
+        $this->theory->log($training, sprintf('No-show recorded%s: %s on this training.%s', $sessionOn ? ' for the session of ' . $sessionOn->toEuropeanDate() : '',
+            VatssaNoShow::words($count), $note ? ' ' . $note : ''), $by);
 
-        // The student hears about every no-show (Daniël, 6 Dec): the first as a notice, the second as the
-        // policy's warning, from the third that the training may be closed.
-        $key = $count >= VatssaNoShow::LIMIT ? 'no_show_limit' : ($count === VatssaNoShow::WARN_AT ? 'no_show_warning' : 'no_show_recorded');
-        $this->mail->send($training, $key, [
+        // The student hears about every no-show (Daniël, 6 Dec), with what the policy says.
+        $this->mail->send($training, 'no_show_recorded', [
             'session' => $sessionOn ? $sessionOn->toEuropeanDate() : 'a recent date (reported ' . now()->toEuropeanDate() . ')',
-            'no_shows' => (string) $count, 'limit' => (string) VatssaNoShow::LIMIT,
+            'no_shows' => VatssaNoShow::words($count),
         ]);
-        if ($count >= VatssaNoShow::LIMIT
-            && ! VatssaRequest::open()->where('training_id', $training->id)->where('message', 'like', self::TASK . '%')->exists()) {
-            VatssaRequest::create([
-                'training_id' => $training->id, 'user_id' => $training->user_id, 'type' => 'other', 'created_by' => $by->id,
-                'message' => self::TASK . ' The student has ' . $count . ' no-shows on this training, so the policy allows closing it. '
-                    . 'Close it from More actions on the training page, or decline this task if it stays open. The student has been emailed that the training may be closed.',
-            ]);
-        }
 
         return $noShow;
     }
@@ -56,8 +42,8 @@ class VatssaNoShows
         $noShow->forceFill(['removed_by' => $by->id, 'removed_reason' => mb_substr($reason, 0, 500), 'removed_at' => now()])->save();
         VatssaNoShow::forgetCounts();
         $training = Training::findOrFail($noShow->training_id);
-        $this->theory->log($training, sprintf('No-show removed (%s): %d of %d now. Reason: %s',
+        $this->theory->log($training, sprintf('No-show removed (%s): %s on this training now. Reason: %s',
             $noShow->session_on ? 'session of ' . $noShow->session_on->toEuropeanDate() : 'recorded ' . $noShow->created_at->toEuropeanDate(),
-            VatssaNoShow::countFor($training->id), VatssaNoShow::LIMIT, $reason), $by);
+            VatssaNoShow::words(VatssaNoShow::countFor($training->id)), $reason), $by);
     }
 }

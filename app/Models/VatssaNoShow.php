@@ -11,11 +11,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class VatssaNoShow extends Model
 {
-    /** The policy: the student is warned at this many, and the training may close at LIMIT. */
-    public const WARN_AT = 2;
-
-    public const LIMIT = 3;
-
     protected $table = 'vatssa_no_shows';
 
     protected $fillable = ['training_id', 'session_on', 'note', 'request_id', 'created_by'];
@@ -61,9 +56,15 @@ class VatssaNoShow extends Model
         self::$counts = null;
     }
 
-    /** The pill tone for a count: grey, amber from the warning, red at the limit. */
+    /** The pill tone for a count: grey for none, amber for any (Daniël, 10 Dec: a plain count, no limit). */
     public static function tone(int $count): string
     {
-        return $count >= self::LIMIT ? 'danger' : ($count >= self::WARN_AT ? 'warn' : 'muted');
+        return $count > 0 ? 'warn' : 'muted';
+    }
+
+    /** "1 no-show", "2 no-shows". */
+    public static function words(int $count): string
+    {
+        return $count . ' no-show' . ($count === 1 ? '' : 's');
     }
 }

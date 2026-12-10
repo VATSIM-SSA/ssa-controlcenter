@@ -103,21 +103,11 @@ class VatssaMessageTemplates
             'subject' => '{student} has resumed their training',
             'body' => "{student}'s {rating} training has resumed. Please get in touch with them to plan the next session.",
         ],
-        // Daniël, 6 Dec: the student is emailed on every no-show, and each email names the policy.
+        // Daniël, 6 and 10 Dec: the student is emailed on every no-show, naming the policy. A plain count, no limit.
         'no_show_recorded' => [
-            'label' => 'No-show recorded (first)',
+            'label' => 'No-show recorded',
             'subject' => 'No-show recorded for your training session',
-            'body' => "You did not attend your {rating} training session on {session}, so a no-show has been recorded on your training.\n\nUnder the VATSSA ATC Training Policy, a session counts as a no-show when you are not there 10 minutes after the agreed start, and the session was agreed at least 24 hours before or you confirmed it. All no-shows are recorded. This is no-show {no_shows} of {limit}: after the second you are warned, and after the third your training may be closed.\n\nIf you cannot make a session, tell your mentor at least 24 hours before. If you think this no-show was recorded in error, reply to this email.",
-        ],
-        'no_show_warning' => [
-            'label' => 'No-show recorded (second): warning',
-            'subject' => 'Second no-show: warning',
-            'body' => "You did not attend your {rating} training session on {session}. This is your second no-show on this training ({no_shows} of {limit}).\n\nThis is your warning under the VATSSA ATC Training Policy: after a third no-show, your training may be closed.\n\nIf you cannot make a session, tell your mentor at least 24 hours before. If you think this no-show was recorded in error, reply to this email.",
-        ],
-        'no_show_limit' => [
-            'label' => 'No-show recorded (third or more): training may close',
-            'subject' => 'Third no-show: your training may be closed',
-            'body' => "You did not attend your {rating} training session on {session}. You now have {no_shows} no-shows on this training.\n\nUnder the VATSSA ATC Training Policy, training staff may now close your training. They will let you know their decision.\n\nIf you think this no-show was recorded in error, reply to this email.",
+            'body' => "You did not attend your {rating} training session on {session}, so a no-show has been recorded on your training. You now have {no_shows} on this training.\n\nUnder the VATSSA ATC Training Policy, a session counts as a no-show when you are not there 10 minutes after the agreed start, and the session was agreed at least 24 hours before or you confirmed it. All no-shows are recorded, and repeated no-shows can lead to your training being closed.\n\nIf you cannot make a session, tell your mentor at least 24 hours before. If you think this no-show was recorded in error, reply to this email.",
         ],
         'attempts_granted' => [
             'label' => 'Extra exam attempts granted',

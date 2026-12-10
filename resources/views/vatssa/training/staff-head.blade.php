@@ -76,7 +76,7 @@
             ($training->mentors->isNotEmpty() || $vt->noShows->isNotEmpty() || $vt->earlierNoShows->isNotEmpty()
                 || $training->activities()->where('type', 'MENTOR')->whereNotNull('new_data')->exists())
                 ? ['No-shows', (function () use ($vt) { $n = $vt->noShows->whereNull('removed_at')->count(); $e = $vt->earlierNoShows->whereNull('removed_at')->count();
-                    return '<span class="vt-pill ' . \App\Models\VatssaNoShow::tone($n) . '"><i class="fas fa-user-xmark"></i>' . $n . ' of ' . \App\Models\VatssaNoShow::LIMIT . '</span>'
+                    return '<span class="vt-pill ' . \App\Models\VatssaNoShow::tone($n) . '"><i class="fas fa-user-xmark"></i>' . ($n > 0 ? $n : 'None') . '</span>'
                         . ($e > 0 ? ' <span class="vt-pill muted" title="On earlier trainings of this student">+' . $e . ' earlier</span>' : '')
                         . ($n + $e > 0 || $vt->noShows->isNotEmpty() ? ' <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-bs-toggle="modal" data-bs-target="#vtNoShows">Details</button>' : ''); })()]
                 : null,

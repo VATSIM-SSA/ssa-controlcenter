@@ -2,13 +2,12 @@
      sees the count, with Remove for those staff. Included from training-dialogs. Reads $vt. --}}
 @php
     $nsCounted = $vt->noShows->whereNull('removed_at');
-    $nsLimit = \App\Models\VatssaNoShow::LIMIT;
 @endphp
 
 @if($vt->can->update && $training->status->isOpen())
     <x-vatssa.action-modal id="vtNoShowAdd" icon="fa-user-xmark" tone="#dc3545" title="Add a no-show" submit="Add no-show" submitClass="btn-danger" :action="route('vatssa.training.no-show', $training->id)"
-        description="The student did not turn up for a session. It counts only if the session was agreed at least 24 hours ahead, or the student confirmed it. At 2 the student gets a warning email; at 3 you get a task to decide whether to close the training.">
-        <div class="current mb-3">Now: <strong>{{ $nsCounted->count() }} of {{ $nsLimit }}</strong></div>
+        description="The student did not turn up for a session. It counts only if the session was agreed at least 24 hours ahead, or the student confirmed it. The student is emailed. Nothing closes by itself: staff decide.">
+        <div class="current mb-3">So far: <strong>{{ \App\Models\VatssaNoShow::words($nsCounted->count()) }} on this training</strong></div>
         <label class="form-label fw-semibold" for="vtNoShowDate">Date of the session</label>
         <input type="date" class="form-control mb-3" id="vtNoShowDate" name="session_on" max="{{ now()->toDateString() }}" value="{{ now()->toDateString() }}" required>
         <label class="form-label fw-semibold" for="vtNoShowNote">Note <span class="vt-muted fw-normal">(optional)</span></label>
@@ -20,7 +19,7 @@
     <div class="modal fade vt-modal text-start" id="vtNoShows" tabindex="-1" aria-labelledby="vtNoShowsLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title" id="vtNoShowsLabel" style="--vt-tone: #dc3545"><span class="icon"><i class="fas fa-user-xmark"></i></span>No-shows: {{ $nsCounted->count() }} of {{ $nsLimit }}</h5>
+                <h5 class="modal-title" id="vtNoShowsLabel" style="--vt-tone: #dc3545"><span class="icon"><i class="fas fa-user-xmark"></i></span>No-shows: {{ $nsCounted->count() }} on this training</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">

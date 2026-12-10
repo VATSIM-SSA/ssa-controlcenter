@@ -38,7 +38,7 @@ class VatssaTemplatedNotification extends Notification implements ShouldQueue
         // To a mentor: upstream's mentor notice ("Hello,"), with a link to the training.
         if (! $notifiable->is($this->training->user)) {
             return (new MentorNoticeMail($rendered['subject'], $rendered['lines'], route('training.show', $this->training->id), 'Open the training'))
-                ->to($notifiable->personalNotificationEmail ?? $notifiable->email, $notifiable->name);
+                ->to($notifiable->workNotificationEmail ?? $notifiable->email, $notifiable->name); // staff: their work email when set, as upstream
         }
 
         // The area's own extra text (Email templates page, Extra text per area), as upstream adds it.

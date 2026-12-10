@@ -23,12 +23,12 @@ class VatssaNoShowController extends Controller
             return back()->withErrors('The training is closed.');
         }
         $data = $request->validate([
-            'session_on' => 'required|date|before_or_equal:today|after:' . $training->created_at->subDay()->toDateString(),
+            'session_on' => 'required|date|before_or_equal:today|after:' . $training->created_at->copy()->subDay()->toDateString(),
             'note' => 'nullable|string|max:1000',
         ]);
         $noShows->add($training, Carbon::parse($data['session_on']), $data['note'] ?? null, Auth::user());
 
-        return back()->withSuccess('No-show recorded: ' . VatssaNoShow::countFor($training->id) . ' of ' . VatssaNoShow::LIMIT . '.');
+        return back()->withSuccess('No-show recorded: ' . VatssaNoShow::words(VatssaNoShow::countFor($training->id)) . ' on this training.');
     }
 
     public function destroy(Request $request, Training $training, VatssaNoShow $noShow, VatssaNoShows $noShows): RedirectResponse
@@ -38,6 +38,6 @@ class VatssaNoShowController extends Controller
         $reason = $request->validate(['reason' => 'required|string|min:3|max:500'])['reason'];
         $noShows->remove($noShow, $reason, Auth::user());
 
-        return back()->withSuccess('No-show removed: ' . VatssaNoShow::countFor($training->id) . ' of ' . VatssaNoShow::LIMIT . ' now.');
+        return back()->withSuccess('No-show removed: ' . VatssaNoShow::words(VatssaNoShow::countFor($training->id)) . ' on this training now.');
     }
 }
