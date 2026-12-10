@@ -15,6 +15,7 @@ use App\Models\TrainingActivity;
 use App\Models\TrainingExamination;
 use App\Models\TrainingReport;
 use App\Models\User;
+use App\Models\VatssaNoShow;
 use App\Models\VatssaQueueDateChange;
 use App\Models\VatssaRequest;
 use App\Models\VatssaTrainingMeta;
@@ -309,7 +310,7 @@ class VatssaTheoryStage
         // Special requests (rating upgrades, visiting endorsements, tasks): the ATC Training Manager and admins only (4 Dec).
         Gate::define('vatssaSpecialRequests', fn (User $user, ?Training $training = null) => $user->hasPermission('training.requests.special', $training?->area));
         // Handling one request: the special ones need the permission above as well.
-        Gate::define('vatssaHandleRequest', fn (User $user, \App\Models\VatssaRequest $request) => $request->training !== null
+        Gate::define('vatssaHandleRequest', fn (User $user, VatssaRequest $request) => $request->training !== null
             && $user->hasPermission('training.requests.handle', $request->training->area)
             && (! $request->isSpecial() || $user->hasPermission('training.requests.special', $request->training->area)));
 
@@ -368,6 +369,10 @@ class VatssaTheoryStage
         });
 
         Training::created(function (Training $training) {
+            // Only for the member it was given for: a create that failed after setting it must not pass it on (review, 10 Dec).
+            if (self::$pendingDiscordOverride && (int) self::$pendingDiscordOverride['user'] !== (int) $training->user_id) {
+                self::$pendingDiscordOverride = null;
+            }
             if (self::$pendingDiscordOverride) {
                 VatssaTrainingMeta::for($training)->forceFill([
                     'discord_override_by' => self::$pendingDiscordOverride['by'],
@@ -600,8 +605,8 @@ class VatssaTheoryStage
                 'pipeline' => VatssaPipelines::of($training),
                 'requests' => $requests,
                 'openRequests' => $requests->where('status', VatssaRequest::OPEN),
-                'noShows' => \App\Models\VatssaNoShow::where('training_id', $training->id)->with('creator', 'remover')->latest('id')->get(),
-                'earlierNoShows' => \App\Models\VatssaNoShow::whereIn('training_id', Training::where('user_id', $training->user_id)->where('id', '<>', $training->id)->pluck('id'))
+                'noShows' => VatssaNoShow::where('training_id', $training->id)->with('creator', 'remover')->latest('id')->get(),
+                'earlierNoShows' => VatssaNoShow::whereIn('training_id', Training::where('user_id', $training->user_id)->where('id', '<>', $training->id)->pluck('id'))
                     ->with('creator', 'remover', 'training.ratings')->latest('id')->get(),
                 'can' => $can,
                 'barShown' => self::on() && ($can->update || $can->edit || $can->override),

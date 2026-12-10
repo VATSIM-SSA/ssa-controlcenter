@@ -3,21 +3,24 @@
 namespace Tests\Feature;
 
 use App\Helpers\InterestStatus;
+use App\Helpers\TaskStatus;
 use App\Helpers\TrainingStatus;
 use App\Http\Controllers\TrainingActivityController;
 use App\Http\Controllers\VatssaDiscordSyncController;
 use App\Jobs\VatssaTheoryJob;
 use App\Models\Area;
 use App\Models\Endorsement;
+use App\Models\Position;
 use App\Models\Rating;
+use App\Models\Task;
 use App\Models\Training;
 use App\Models\TrainingExamination;
 use App\Models\TrainingInterest;
 use App\Models\User;
 use App\Models\VatssaEmailLog;
-use App\Models\VatssaRequest;
 use App\Models\VatssaNoShow;
-use App\Services\VatssaNoShows;
+use App\Models\VatssaQueueDateChange;
+use App\Models\VatssaRequest;
 use App\Models\VatssaStaffAlert;
 use App\Models\VatssaTheoryExam;
 use App\Models\VatssaTheoryResult;
@@ -27,13 +30,18 @@ use App\Notifications\TrainingInterestNotification;
 use App\Notifications\VatssaTemplatedNotification;
 use App\Services\VatssaDiscordState;
 use App\Services\VatssaEnrolment;
+use App\Services\VatssaMessageTemplates;
+use App\Services\VatssaNoShows;
 use App\Services\VatssaPause;
 use App\Services\VatssaPipelines;
 use App\Services\VatssaTheory;
 use App\Services\VatssaTheoryFlow;
 use App\Services\VatssaTheoryStage;
+use App\Services\VatssaTrainingMail;
 use App\Services\VatssaTrainingRules;
 use App\Services\VatssaVatsimFacts;
+use App\Tasks\Types\Custom;
+use Database\Seeders\VatssaTheorySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Carbon;
@@ -912,8 +920,8 @@ class VatssaTheoryReviewTest extends TestCase
         $badType->user->forceFill(['division' => 'SSA', 'rating' => 4])->save();
         DB::table('vatssa_discord_members')->insert(['user_id' => $badType->user_id, 'discord_id' => '2', 'in_server' => true, 'last_seen_at' => now()]);
         // An open upstream task.
-        $old = \App\Models\Task::create(['type' => \App\Tasks\Types\Custom::class, 'subject_user_id' => $noTheory->user_id, 'subject_training_id' => $noTheory->id,
-            'assignee_user_id' => $mentor->id, 'creator_user_id' => $mentor->id, 'message' => 'Check the headset', 'status' => \App\Helpers\TaskStatus::PENDING->value, 'created_at' => now()->subDays(3)]);
+        $old = Task::create(['type' => Custom::class, 'subject_user_id' => $noTheory->user_id, 'subject_training_id' => $noTheory->id,
+            'assignee_user_id' => $mentor->id, 'creator_user_id' => $mentor->id, 'message' => 'Check the headset', 'status' => TaskStatus::PENDING->value, 'created_at' => now()->subDays(3)]);
         VatssaTrainingMeta::query()->delete();
 
         $this->artisan('vatssa:theory-backfill --dry-run --skip-moodle')->assertSuccessful();
@@ -932,7 +940,7 @@ class VatssaTheoryReviewTest extends TestCase
         $this->assertStringContainsString('Check the headset', $moved->message);
         $this->assertSame($mentor->id, (int) $moved->created_by);
         $this->assertSame(now()->subDays(3)->toDateString(), $moved->created_at->toDateString());
-        $this->assertSame(\App\Helpers\TaskStatus::DECLINED, $old->fresh()->status);
+        $this->assertSame(TaskStatus::DECLINED, $old->fresh()->status);
     }
 
     #[Test]
@@ -947,7 +955,9 @@ class VatssaTheoryReviewTest extends TestCase
         }
         $flow = app(VatssaTheoryFlow::class);
         foreach ([1, 2] as $run) { // twice: raised once
-            foreach ([$noExam, $failing, $out] as $t) { $flow->flagProblems($t->fresh()); }
+            foreach ([$noExam, $failing, $out] as $t) {
+                $flow->flagProblems($t->fresh());
+            }
         }
         $task = fn (Training $t) => VatssaRequest::open()->where('training_id', $t->id)->where('type', 'other')->pluck('message');
         $this->assertCount(1, $task($noExam));
@@ -1333,7 +1343,7 @@ class VatssaTheoryReviewTest extends TestCase
     #[Test]
     public function the_theory_seeder_fills_every_state(): void
     {
-        $this->seed(\Database\Seeders\VatssaTheorySeeder::class);
+        $this->seed(VatssaTheorySeeder::class);
 
         $this->assertGreaterThan(0, VatssaTrainingMeta::where('theory_state', VatssaTrainingMeta::PASSED)->count());
         $this->assertGreaterThan(0, VatssaTrainingMeta::whereNotNull('mentor_lost_at')->count());
@@ -1453,7 +1463,7 @@ class VatssaTheoryReviewTest extends TestCase
         $this->assertTrue($meta->queue_date->isToday());
         $this->assertNull($meta->mentor_lost_at, 'Not back on the priority list.');
         $this->assertSame([$behind->id, $training->id], VatssaPipelines::waitingList('S2')->pluck('id')->all());
-        $this->assertSame(1, \App\Models\VatssaQueueDateChange::where('training_id', $training->id)->count(), 'The old date is kept in the history.');
+        $this->assertSame(1, VatssaQueueDateChange::where('training_id', $training->id)->count(), 'The old date is kept in the history.');
     }
 
     #[Test]
@@ -1727,7 +1737,9 @@ class VatssaTheoryReviewTest extends TestCase
         VatssaTrainingMeta::for($theory)->forceFill(['attempts_granted' => 2])->save();
         $set = [];
         Http::fake(['moodle.test/*' => function (HttpRequest $request) use (&$set) {
-            if ($request['wsfunction'] === 'local_vatssa_set_user_attempts') { $set[] = (int) $request['attempts']; }
+            if ($request['wsfunction'] === 'local_vatssa_set_user_attempts') {
+                $set[] = (int) $request['attempts'];
+            }
 
             return match ($request['wsfunction']) {
                 'core_user_get_users_by_field' => Http::response([['id' => 5, 'username' => (string) $request['values'][0] ?? 'x']]),
@@ -1758,7 +1770,7 @@ class VatssaTheoryReviewTest extends TestCase
     {
         $atm = $this->staff('atc-training-manager');
         $pc = $this->staff('pipeline-coordinator');
-        $position = \App\Models\Position::factory()->create()->id;
+        $position = Position::factory()->create()->id;
         $exam = function (string $result) use ($atm, $position) {
             [$training] = $this->active();
             DB::table('trainings')->where('id', $training->id)->update(['status' => TrainingStatus::AWAITING_EXAM->value]);
@@ -1872,7 +1884,7 @@ class VatssaTheoryReviewTest extends TestCase
         // One email per no-show, each naming the policy and the count.
         $sent = collect(Notification::sent($training->user, VatssaTemplatedNotification::class))->filter(fn ($n) => $n->key === 'no_show_recorded');
         $this->assertCount(4, $sent);
-        $mail = app(\App\Services\VatssaMessageTemplates::class)->render('no_show_recorded', app(\App\Services\VatssaTrainingMail::class)->vars($training) + ['session' => '04/12/2026', 'no_shows' => '2 no-shows']);
+        $mail = app(VatssaMessageTemplates::class)->render('no_show_recorded', app(VatssaTrainingMail::class)->vars($training) + ['session' => '04/12/2026', 'no_shows' => '2 no-shows']);
         $text = implode(' ', $mail['lines']);
         $this->assertStringContainsString('VATSSA ATC Training Policy', $text);
         $this->assertStringContainsString('04/12/2026', $text);
@@ -1906,5 +1918,60 @@ class VatssaTheoryReviewTest extends TestCase
         $req = VatssaRequest::create(['training_id' => $training->id, 'user_id' => $training->user_id, 'type' => 'no_show', 'message' => 'Missed it', 'created_by' => $mentor->id]);
         $this->actingAs($this->staff('pipeline-coordinator'))->post(route('vatssa.requests.decline', $req->id), ['note' => 'Session was not agreed 24 hours ahead'])->assertSessionHasNoErrors();
         $this->assertSame(0, VatssaNoShow::countFor($training->id));
+    }
+
+    #[Test]
+    public function the_student_sees_no_show_dates_but_not_staff_notes(): void
+    {
+        [$training, $mentor] = $this->active();
+        $coordinator = $this->staff('pipeline-coordinator');
+        $kept = app(VatssaNoShows::class)->add($training, now()->subDays(3), 'Rude in the thread', $coordinator);
+        $gone = app(VatssaNoShows::class)->add($training, now()->subDays(2), null, $coordinator);
+        app(VatssaNoShows::class)->remove($gone, 'Mentor cancelled late', $coordinator);
+
+        $this->actingAs($training->user)->get(route('training.show', $training->id))->assertOk()
+            ->assertSee('id="vtNoShows"', false)->assertDontSee('Rude in the thread')->assertDontSee('Mentor cancelled late');
+        $this->actingAs($mentor)->get(route('training.show', $training->id))->assertOk()->assertSee('Rude in the thread')->assertSee('Mentor cancelled late');
+    }
+
+    #[Test]
+    public function a_no_show_request_on_a_closed_training_records_nothing(): void
+    {
+        config(['vatssa.theory_automation' => true]);
+        [$training, $mentor] = $this->active();
+        $req = VatssaRequest::create(['training_id' => $training->id, 'user_id' => $training->user_id, 'type' => 'no_show', 'message' => 'Missed it', 'created_by' => $mentor->id]);
+        DB::table('trainings')->where('id', $training->id)->update(['status' => TrainingStatus::CLOSED_BY_STAFF->value, 'closed_at' => now()]);
+
+        $this->actingAs($this->staff('admin'))->post(route('vatssa.requests.done', $req->id))->assertSessionHasErrors();
+        $this->assertSame(0, VatssaNoShow::where('training_id', $training->id)->count());
+        $this->assertSame(VatssaRequest::OPEN, $req->fresh()->status);
+        Notification::assertNotSentTo($training->user, VatssaTemplatedNotification::class, fn ($n) => $n->key === 'no_show_recorded');
+    }
+
+    #[Test]
+    public function mentor_emails_go_to_the_mentors_work_address(): void
+    {
+        [$training, $mentor] = $this->active();
+        $mentor->forceFill(['setting_workmail_address' => 'mentor@work.example'])->save();
+        $mail = (new VatssaTemplatedNotification($training, 'mentor_new_student', app(VatssaTrainingMail::class)->vars($training)))->toMail($mentor);
+        $this->assertTrue($mail->hasTo('mentor@work.example'));
+        $this->assertFalse($mail->hasTo($mentor->email));
+    }
+
+    #[Test]
+    public function the_moodle_link_dialog_is_only_on_the_page_for_admins(): void
+    {
+        $training = $this->training(TrainingStatus::IN_QUEUE);
+        $this->actingAs($this->staff('atc-training-manager'))->get(route('training.show', $training->id))->assertOk()->assertDontSee('id="vtLink"', false);
+        $this->actingAs($this->staff('admin'))->get(route('training.show', $training->id))->assertOk()->assertSee('id="vtLink"', false);
+    }
+
+    #[Test]
+    public function a_left_over_discord_override_never_attaches_to_another_member(): void
+    {
+        VatssaTheoryStage::$pendingDiscordOverride = ['by' => $this->staff('admin')->id, 'user' => 999999, 'reason' => 'Left over'];
+        $training = $this->training(TrainingStatus::IN_QUEUE);
+        $this->assertNull(VatssaTrainingMeta::peek($training)->discord_override_by);
+        $this->assertNull(VatssaTheoryStage::$pendingDiscordOverride);
     }
 }

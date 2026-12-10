@@ -280,7 +280,7 @@ class TrainingController extends Controller
                 if (! ($request->boolean('discordOverride') && Auth::user()->hasPermission('training.override') && strlen(trim((string) $request->input('discordOverrideReason'))) >= 3)) {
                     return redirect()->back()->withInput()->withErrors('This member is not on the VATSSA Discord. Only the Discord override (with a reason) lets you create the training.');
                 }
-                VatssaTheoryStage::$pendingDiscordOverride = ['by' => Auth::id(), 'reason' => mb_substr(trim((string) $request->input('discordOverrideReason')), 0, 500)];
+                VatssaTheoryStage::$pendingDiscordOverride = ['by' => Auth::id(), 'user' => (int) ($data['user_id'] ?? 0), 'reason' => mb_substr(trim((string) $request->input('discordOverrideReason')), 0, 500)];
             }
 
             $ratings = Rating::find($data['ratings']);

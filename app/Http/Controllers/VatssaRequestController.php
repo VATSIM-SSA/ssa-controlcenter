@@ -9,6 +9,7 @@ use App\Models\Task;
 use App\Models\Training;
 use App\Models\VatssaRequest;
 use App\Services\TrainingService;
+use App\Services\VatssaNoShows;
 use App\Services\VatssaPause;
 use App\Services\VatssaPipelines;
 use App\Services\VatssaTheory;
@@ -117,7 +118,10 @@ class VatssaRequestController extends Controller
             if (Auth::user()->cannot('update', $training)) {
                 return back()->withErrors('Only staff who manage this training can count a no-show.');
             }
-            app(\App\Services\VatssaNoShows::class)->add($training, null, $req->message, Auth::user(), $req->id);
+            if (! $training->status->isOpen()) {
+                return back()->withErrors('The training is closed, so no no-show is recorded. Decline the request instead.');
+            }
+            app(VatssaNoShows::class)->add($training, null, $req->message, Auth::user(), $req->id);
         }
         if ($req->type === 'not_responding') {
             if (Auth::user()->cannot('update', $training)) {

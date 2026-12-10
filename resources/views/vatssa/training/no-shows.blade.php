@@ -2,6 +2,8 @@
      sees the count, with Remove for those staff. Included from training-dialogs. Reads $vt. --}}
 @php
     $nsCounted = $vt->noShows->whereNull('removed_at');
+    // The student sees the dates only: notes and removal reasons are staff text, like internal comments (review, 10 Dec).
+    $nsStaffView = auth()->id() !== (int) $training->user_id;
 @endphp
 
 @if($vt->can->update && $training->status->isOpen())
@@ -30,9 +32,9 @@
                     @foreach($vt->noShows as $ns)
                         <tr @if($ns->removed_at) class="vt-muted" @endif>
                             <td>{{ $ns->session_on?->toEuropeanDate() ?? 'From a request' }}</td>
-                            <td>{{ $ns->created_at->toEuropeanDate() }}<div class="small vt-muted">{{ $ns->creator?->name }}</div></td>
-                            <td class="small">{{ $ns->note }}
-                                @if($ns->removed_at)<div><span class="vt-pill muted">Removed {{ $ns->removed_at->toEuropeanDate() }}</span> {{ $ns->remover?->name }}: {{ $ns->removed_reason }}</div>@endif</td>
+                            <td>{{ $ns->created_at->toEuropeanDate() }}@if($nsStaffView)<div class="small vt-muted">{{ $ns->creator?->name }}</div>@endif</td>
+                            <td class="small">@if($nsStaffView){{ $ns->note }}@endif
+                                @if($ns->removed_at)<div><span class="vt-pill muted">Removed {{ $ns->removed_at->toEuropeanDate() }}</span>@if($nsStaffView) {{ $ns->remover?->name }}: {{ $ns->removed_reason }}@endif</div>@endif</td>
                             <td class="text-end">
                                 @if(! $ns->removed_at && $vt->can->update)
                                     <form method="POST" action="{{ route('vatssa.training.no-show.remove', [$training->id, $ns->id]) }}" class="d-flex gap-1 justify-content-end">
@@ -57,9 +59,9 @@
                                 <td><a href="{{ route('training.show', $ns->training_id) }}">{{ $ns->training?->ratings->pluck('name')->implode(' + ') ?: 'Training ' . $ns->training_id }}</a>
                                     <div class="small vt-muted">{{ $ns->training?->created_at?->toEuropeanDate() }}</div></td>
                                 <td>{{ $ns->session_on?->toEuropeanDate() ?? 'From a request' }}</td>
-                                <td>{{ $ns->created_at->toEuropeanDate() }}<div class="small vt-muted">{{ $ns->creator?->name }}</div></td>
-                                <td class="small">{{ $ns->note }}
-                                    @if($ns->removed_at)<div><span class="vt-pill muted">Removed {{ $ns->removed_at->toEuropeanDate() }}</span> {{ $ns->remover?->name }}: {{ $ns->removed_reason }}</div>@endif</td>
+                                <td>{{ $ns->created_at->toEuropeanDate() }}@if($nsStaffView)<div class="small vt-muted">{{ $ns->creator?->name }}</div>@endif</td>
+                                <td class="small">@if($nsStaffView){{ $ns->note }}@endif
+                                    @if($ns->removed_at)<div><span class="vt-pill muted">Removed {{ $ns->removed_at->toEuropeanDate() }}</span>@if($nsStaffView) {{ $ns->remover?->name }}: {{ $ns->removed_reason }}@endif</div>@endif</td>
                             </tr>
                         @endforeach
                         </tbody>

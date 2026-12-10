@@ -55,12 +55,14 @@
     </x-vatssa.action-modal>
 
 
+    @can('vatssaMoodleLink', $training)
     <x-vatssa.action-modal id="vtLink" icon="fa-link" title="Link a Moodle account" submit="Link and enrol" :action="route('vatssa.training.moodle-link', $training->id)"
         description="Only for an account whose Moodle username is not {{ $training->user_id }}. An account already linked to another member, or whose username is another member's CID, is refused. CC enrols that account straight away.">
         <label class="form-label fw-semibold" for="vtLinkId">Moodle user id</label>
         <input type="number" class="form-control" id="vtLinkId" name="moodle_user_id" min="1" required>
         <div class="form-text">In Moodle, open the user's profile: the id is in the address bar.</div>
     </x-vatssa.action-modal>
+    @endcan
 
     {{-- With the stage on, the staff bar's Move in the waiting list replaces this. --}}
     @if(! $vt->on && $vt->can->queue)

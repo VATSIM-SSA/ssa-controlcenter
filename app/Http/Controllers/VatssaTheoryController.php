@@ -341,14 +341,14 @@ class VatssaTheoryController extends Controller
         }
         $deadline = TrainingInterest::where('training_id', $training->id)->latest('id')->value('deadline');
 
-        return back()->withSuccess('Activity check sent. Not answered by ' . \Illuminate\Support\Carbon::parse($deadline)->toEuropeanDate() . ', the training closes.');
+        return back()->withSuccess('Activity check sent. Not answered by ' . Carbon::parse($deadline)->toEuropeanDate() . ', the training closes.');
     }
 
     /**
      * Send the activity check (the interest email, 14 days to answer). Also used by the Student not
      * responding request. Null when sent; the reason when not.
      */
-    public static function startActivityCheck(Training $training, ?\App\Models\User $by): ?string
+    public static function startActivityCheck(Training $training, ?User $by): ?string
     {
         if (! VatssaPipelines::inTraining($training) || ! $training->mentors()->exists()) {
             return 'An activity check needs a training in progress with a mentor. Nothing was sent.';
