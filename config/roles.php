@@ -1,6 +1,6 @@
 <?php
 
-// VATSSA config/roles.php — drafted 2026-08-26 against upstream v7.0.0.
+// VATSSA config/roles.php: drafted 2026-08-26 against upstream v7.0.0.
 // This is the ONLY upstream file VATSSA modifies. Everything else is an addition.
 // Diverges from upstream in three places, all marked VATSSA:
 //   1. the roles catalogue          (VATSSA roles replace upstream's; event-staff kept as upstream wrote it)
@@ -67,6 +67,13 @@ return [
         'training.activities.view',
         'training.statistics.view',
         'training.notifications.receive',
+        // VATSSA theory stage. ATM gets these through 'training.**'; Pipeline Coordinator is denied them below.
+        'training.theory.manage',               // the Theory list; change a training in the theory stage
+        'training.override',                    // Overridden, Not required, Moodle and Discord overrides, extra attempts, Moodle link
+        'training.ratings.change',              // change ratings, In queue or Pre-training only
+        'training.queue.manage',                // set a queue date by hand (history kept)
+        'training.requests.handle',             // requests and tasks on Open requests: complete or decline (PC, ATM, admin)
+        'training.requests.special',            // Special requests: the page, and completing or declining one (ATM, admin; 4 Dec)
 
         // Examinations
         'examinations.manage',
@@ -135,6 +142,8 @@ return [
         'vatssa.discord.members.view',
         'vatssa.discord.rules.view',
         'vatssa.discord.rules.manage',
+        'vatssa.theory.exams.manage',           // Theory exams admin page (admin)
+        'vatssa.templates.manage',              // Email templates and Reply-To (admin)
     ],
 
     'matrix' => [
@@ -149,10 +158,10 @@ return [
             'training.**',
             '!training.delete',                 // admin only
             '!training.ratings.manage',         // admin only
-            'examinations.**',                  // create BYPASSES the examiner-endorsement check — knowingly granted
+            'examinations.**',                  // create BYPASSES the examiner-endorsement check: knowingly granted
             'endorsements.**',                  // solo + visiting + examiner; only role besides admin with examiner
             'fir.positions.view',               // read-only; fir.positions.manage stays Nav Team + admin
-            'fir.management.reports.view',      // ALSO the training-request queue — never remove
+            'fir.management.reports.view',      // ALSO the training-request queue: never remove
             'users.**',                         // manage + access.view + workmail.use
             'notifications.inactivity.receive', // NOT notifications.templates.manage
             'tasks.**',
@@ -167,10 +176,15 @@ return [
             '!training.delete',                 // admin only
             '!training.reports.delete',         // ATM + admin only
             '!training.ratings.manage',         // admin only
+            '!training.theory.manage',          // ATM + admin only: 'training.**' would grant it
+            '!training.override',               // ATM + admin only
+            '!training.ratings.change',         // ATM + admin only
+            '!training.queue.manage',           // ATM + admin only
+            '!training.requests.special',       // ATM + admin only (Daniël, 4 Dec)
             'examinations.manage',
             'endorsements.solo.*',
             'fir.positions.view',
-            'fir.management.reports.view',      // ALSO the training-request queue — never remove
+            'fir.management.reports.view',      // ALSO the training-request queue: never remove
             // UserPolicy::view/index require users.manage, so without it
             // users.access.view is unreachable and a Pipeline Coordinator
             // cannot open a member profile at all.

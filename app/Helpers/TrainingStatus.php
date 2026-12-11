@@ -2,6 +2,7 @@
 
 namespace App\Helpers;
 
+use App\Services\VatssaTheoryStage;
 use App\Traits\ComparableIntEnum;
 
 /**
@@ -26,7 +27,8 @@ enum TrainingStatus: int
             self::CLOSED_BY_STUDENT => 'Closed by student',
             self::CLOSED_BY_STAFF => 'Closed by staff',
             self::COMPLETED => 'Completed',
-            self::IN_QUEUE => 'In queue',
+            // VATSSA: In queue is the theory stage. Guarded for code that runs without the app booted (unit tests).
+            self::IN_QUEUE => function_exists('app') && app()->bound('config') && VatssaTheoryStage::on() ? 'Theory stage' : 'In queue',
             self::PRE_TRAINING => 'Pre-training',
             self::ACTIVE_TRAINING => 'Active training',
             self::AWAITING_EXAM => 'Awaiting exam',

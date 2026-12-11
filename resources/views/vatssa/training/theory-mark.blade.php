@@ -1,4 +1,4 @@
-{{-- VATSSA: staff-only theory mark. Included from training/show.blade.php. --}}
+{{-- VATSSA: the hand-set theory mark for staff, only while the theory stage is off. Included from training-dialogs. --}}
 @can('toggleTheoryCompleted', $training)
     <form method="POST" action="{{ route('training.action.theory', $training->id) }}" class="d-inline">
         @csrf
@@ -11,5 +11,3 @@
         @endif
     </form>
 @endcan
-{{-- VATSSA: the attention and stalled flags ride on this include, so upstream views need no new line. --}}
-@include('vatssa.training.flag-buttons')

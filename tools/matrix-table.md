@@ -1,6 +1,6 @@
 # Expanded matrix — roles.php
 
-53 permissions x 7 roles.
+63 permissions x 7 roles.
 
 | Permission | admin | atc-training-manager | pipeline-coordinator | mentor | nav-editor | feedback-team | event-staff |
 |---|---|---|---|---|---|---|---|
@@ -20,6 +20,10 @@
 | `training.activities.view` | O | O | O |  |  |  |  |
 | `training.statistics.view` | O | O | O |  |  |  |  |
 | `training.notifications.receive` | O | O | O |  |  |  |  |
+| `training.theory.manage` | O | O |  |  |  |  |  |
+| `training.override` | O | O |  |  |  |  |  |
+| `training.ratings.change` | O | O |  |  |  |  |  |
+| `training.queue.manage` | O | O |  |  |  |  |  |
 | `examinations.manage` | O | O | O |  |  |  |  |
 | `examinations.create` | O | O |  |  |  |  |  |
 | `endorsements.solo.manage` | O | O | O |  |  |  |  |
@@ -57,5 +61,11 @@
 | `roles.mentor.manage` | O | O |  |  |  |  |  |
 | `roles.feedback-team.manage` | O |  |  |  |  |  |  |
 | `roles.event-staff.manage` | O |  |  |  |  |  |  |
+| `vatssa.groups.manage` | O |  |  |  |  |  |  |
+| `vatssa.discord.members.view` | O |  |  |  |  |  |  |
+| `vatssa.discord.rules.view` | O |  |  |  |  |  |  |
+| `vatssa.discord.rules.manage` | O |  |  |  |  |  |  |
+| `vatssa.theory.exams.manage` | O |  |  |  |  |  |  |
+| `vatssa.templates.manage` | O |  |  |  |  |  |  |
 
-**Totals:** admin **53** · atc-training-manager **37** · pipeline-coordinator **29** · mentor **8** · nav-editor **2** · feedback-team **3** · event-staff **2**
+**Totals:** admin **63** · atc-training-manager **41** · pipeline-coordinator **29** · mentor **8** · nav-editor **2** · feedback-team **3** · event-staff **2**

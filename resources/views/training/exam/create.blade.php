@@ -123,6 +123,11 @@
                             <div class="border-top mb-4"></div>
 
                             <div class="row">
+                                @if(\App\Services\VatssaTheoryStage::on()) {{-- VATSSA: a Rating upgrade request goes to Open requests --}}
+                                <div class="col-md-6">
+                                    <div class="alert alert-info small mb-0"><i class="fas fa-circle-arrow-up"></i> A pass sends a Rating upgrade request to Open requests, for this area's training staff.</div>
+                                </div>
+                                @else
                                 <div class="col-md-6">
                                     <label class="form-label" for="user">Request rating upgrade from</label>
                                     <input 
@@ -152,6 +157,7 @@
 
                                     
                                 </div>  
+                                @endif {{-- VATSSA --}}
                                 <div class="col-md-6">
                                     @if($training->ratings->whereNotNull('vatsim_rating')->count() > 1)
                                         <label class="form-label" for="chooseRating">Upgrade to rating</label>

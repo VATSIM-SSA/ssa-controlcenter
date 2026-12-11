@@ -6,6 +6,8 @@
 {{-- Success message fed via JS for TR  --}}
 <div class="alert alert-success d-none" id="success-message"></div>
 
+@include('vatssa.training.dashboard-progress') {{-- VATSSA: the student's progress tracker --}}
+
 @if($dueInterestRequest)
 <div class="alert alert-warning" role="alert">
     <i class="fas fa-exclamation-triangle"></i>&nbsp;&nbsp;Please confirm your continued training interest by <a href="{{ route('training.confirm.interest', ['training' => $dueInterestRequest->training->id, 'key' => $dueInterestRequest->key] ) }}">clicking here</a>, within the deadline at {{ $dueInterestRequest->deadline->toEuropeanDate() }}. Your training will be otherwise be closed.
@@ -14,7 +16,7 @@
 
 @if($atcInactiveMessage)
 <div class="alert alert-warning" role="alert">
-    <i class="fas fa-exclamation-triangle"></i>&nbsp;&nbsp;Your ATC rating is marked as inactive in this {{ config('app.mode') }}. <a href="{{ Setting::get('linkContact') }}" target="_blank">Contact {{ Setting::get('atcActivityContact') }}</a> to request a refresh or transfer training to be allowed to control in our airspace.
+    <i class="fas fa-exclamation-triangle"></i>&nbsp;&nbsp;Your ATC rating is marked as inactive in this {{ config('app.mode') }}. To control in our airspace again you need a refresh or transfer training. <a href="{{ Setting::get('linkContact') }}" target="_blank">See how to get one</a>. {{-- VATSSA --}}
 </div>
 @endif
 
@@ -280,7 +282,11 @@
                     <img class="img-fluid px-3 px-sm-4 mb-4" style="width: 25rem;" src="images/undraw_speech_to_text_vatsim.svg" alt="">
                 </div>
                 <p>Are you interested in becoming an Air Traffic Controller? Wish to receive training for a higher rating? Request training below and you will be notified when a space is available.</p>
+                @if(\App\Services\VatssaTheoryStage::on()) {{-- VATSSA --}}
+                <p>Join the <a href="{{ Setting::get('linkDiscord') }}" target="_blank">VATSSA Discord</a> before you apply: mentoring and exams happen there, and leaving it closes your training. Cannot use Discord? <a href="mailto:{{ \anlutro\LaravelSettings\Facade::get('vatssaReplyTo') ?: config('vatssa.reply_to_default') }}">Email the training department</a> and we will make another plan. We enrol you in the theory course on the @if(Setting::get('linkMoodle'))<a href="{{ Setting::get('linkMoodle') }}" target="_blank">Training Platform</a>@else<span>Training Platform</span>@endif automatically.</p> {{-- VATSSA --}}
+                @else
                 <p>Please ensure you are in the <a href="{{ Setting::get('linkDiscord') }}" target="_blank">VATSSA Discord</a> and that you have logged into the @if(Setting::get('linkMoodle'))<a href="{{ Setting::get('linkMoodle') }}" target="_blank">Training Platform</a>@else<span>Training Platform</span>@endif at least once before registering for training. If you do not do so, your training will be closed.</p>
+                @endif {{-- VATSSA --}}
 
                 @can('apply', \App\Models\Training::class)
                 <div class="d-grid">
@@ -313,12 +319,19 @@
                         <br>
                         
                         <b><i class="fas fa-chevron-right"></i> My rating is inactive?</b>
-                        <a href="{{ Setting::get('linkContact') }}" target="_blank">Contact local training staff for refresh or transfer training.</a>
+                        <a href="{{ Setting::get('linkContact') }}" target="_blank">See how to get a refresh or transfer training.</a> {{-- VATSSA --}}
                         
                         <br>
                         
+                        @if(\App\Services\VatssaTheoryStage::on()) {{-- VATSSA --}}
+                        <b><i class="fas fa-chevron-right"></i> How long is the wait for a mentor?</b>
+                        {{-- VATSSA: the average wait for a mentor replaces upstream's queue estimate --}}
+                        @php $vatssaActive = \Auth::user()->getActiveTraining(); @endphp
+                        {{ $vatssaActive ? 'About the average for your rating: ' . app(\App\Services\VatssaWaitEstimates::class)->describe($vatssaActive) . '.' : 'See the application page for the average wait for each rating.' }}
+                        @else
                         <b><i class="fas fa-chevron-right"></i> How long is the queue?</b>
                         {{ \Auth::user()->getActiveTraining()->area->waiting_time ?? 'See application page or training confirmation email for details.' }}
+                        @endif {{-- VATSSA --}}
                     </p>
                 </div>
                 @endif

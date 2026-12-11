@@ -3,7 +3,13 @@
 use App\Http\Controllers\VatssaDiscordRuleController;
 use App\Http\Controllers\VatssaDiscordSyncController;
 use App\Http\Controllers\VatssaGroupController;
+use App\Http\Controllers\VatssaNoShowController;
+use App\Http\Controllers\VatssaPauseController;
+use App\Http\Controllers\VatssaRequestController;
+use App\Http\Controllers\VatssaTheoryAdminController;
 use App\Http\Controllers\VatssaTheoryController;
+use App\Http\Controllers\VatssaTheoryListController;
+use App\Http\Controllers\VatssaTheoryPagesController;
 use App\Http\Controllers\VatssaTrainingFlagController;
 use App\Services\VatssaTrainingFlags;
 use Illuminate\Support\Facades\Route;
@@ -13,7 +19,44 @@ use Illuminate\Support\Facades\Route;
 | the authenticated group in routes/web.php: web, auth, activity, suspended.
 */
 
-Route::post('/training/{training}/action/theory', [VatssaTheoryController::class, 'update'])->name('training.action.theory');
+// The hand-set theory mark, until the theory stage is on.
+Route::post('/training/{training}/action/theory', [VatssaTheoryController::class, 'mark'])->name('training.action.theory');
+
+// Theory stage. Rights in VatssaTheoryStage::gates() and config/roles.php.
+Route::get('/trainings/theory', [VatssaTheoryListController::class, 'index'])->name('vatssa.theory.list');
+Route::prefix('training/{training}/vatssa')->name('vatssa.training.')->group(function () {
+    Route::post('/theory', [VatssaTheoryController::class, 'state'])->name('theory');
+    Route::post('/attempts', [VatssaTheoryController::class, 'grantAttempts'])->name('attempts');
+    Route::post('/attempts/revoke', [VatssaTheoryController::class, 'revokeAttempts'])->name('attempts.revoke');
+    Route::post('/requirement', [VatssaTheoryController::class, 'requirementOverride'])->name('requirement');
+    Route::post('/moodle-link', [VatssaTheoryController::class, 'linkMoodle'])->name('moodle-link');
+    Route::post('/moodle-retry', [VatssaTheoryController::class, 'retry'])->name('moodle-retry');
+    Route::post('/queue-date', [VatssaTheoryController::class, 'queueDate'])->name('queue-date');
+    Route::post('/mentor-lost', [VatssaTheoryController::class, 'mentorLost'])->name('mentor-lost');
+    Route::post('/interest', [VatssaTheoryController::class, 'checkInterest'])->name('interest');
+    Route::post('/priority', [VatssaTheoryController::class, 'priority'])->name('priority');
+    Route::post('/pause', [VatssaPauseController::class, 'pause'])->name('pause');
+    Route::post('/resume', [VatssaPauseController::class, 'resume'])->name('resume');
+    Route::post('/no-show', [VatssaNoShowController::class, 'store'])->name('no-show');
+    Route::post('/no-show/{noShow}/remove', [VatssaNoShowController::class, 'destroy'])->name('no-show.remove');
+});
+// Requests and tasks: on the training's row on Open requests and on the training page (VatssaRequestController).
+Route::post('/training/{training}/vatssa/request', [VatssaRequestController::class, 'store'])->middleware('throttle:20,60')->name('vatssa.training.request');
+Route::get('/requests/special', [VatssaRequestController::class, 'index'])->name('vatssa.requests.index');
+Route::get('/reports/pipeline', [VatssaTheoryPagesController::class, 'pipeline'])->name('vatssa.stats.pipeline');
+Route::post('/requests/{vatssaRequest}/done', [VatssaRequestController::class, 'complete'])->name('vatssa.requests.done');
+Route::post('/requests/{vatssaRequest}/decline', [VatssaRequestController::class, 'decline'])->name('vatssa.requests.decline');
+Route::get('/vatssa/training-options/{user}', [VatssaTheoryPagesController::class, 'trainingOptions'])->name('vatssa.training-options');
+Route::get('/my-training', [VatssaTheoryPagesController::class, 'myTraining'])->name('vatssa.my-training');
+Route::get('/reports/theory', [VatssaTheoryPagesController::class, 'stats'])->name('vatssa.stats.theory');
+Route::prefix('admin/vatssa')->name('vatssa.admin.')->controller(VatssaTheoryAdminController::class)->group(function () {
+    Route::get('/theory-exams', 'exams')->name('theory-exams');
+    Route::post('/theory-exams', 'saveExam')->name('theory-exams.save');
+    Route::post('/theory-exams/{exam}/delete', 'deleteExam')->name('theory-exams.delete');
+    Route::get('/templates', 'templates')->name('templates');
+    Route::post('/templates', 'saveTemplate')->name('templates.save');
+    Route::post('/templates/area', 'saveAreaText')->name('templates.area');
+});
 foreach (array_keys(VatssaTrainingFlags::FLAGS) as $flag) {
     Route::post("/training/{training}/action/{$flag}", [VatssaTrainingFlagController::class, 'update'])
         ->defaults('flag', $flag)

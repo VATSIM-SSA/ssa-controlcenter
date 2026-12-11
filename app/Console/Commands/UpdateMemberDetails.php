@@ -10,6 +10,7 @@ use App\Models\Training;
 use App\Models\User;
 use App\Notifications\TrainingClosedNotification;
 use App\Services\ActivityLogService;
+use App\Services\VatssaTheoryStage;
 use Illuminate\Console\Command;
 
 class UpdateMemberDetails extends Command
@@ -90,14 +91,18 @@ class UpdateMemberDetails extends Command
             }
 
             // Detach mentors before closing the training
-            $training->mentors()->detach();
+            // VATSSA: with the theory stage on, closing it releases the mentor and tells them.
+            if (! VatssaTheoryStage::on()) {
+                $training->mentors()->detach();
+            }
 
             // Close the training. Suppress automatic model-event logging here:
             // the closure is recorded explicitly below, so the LogsActivity trait
             // would only add a duplicate entry for this bulk maintenance write.
             activity()->withoutLogging(function () use ($training) {
-                $training->updateStatus(TrainingStatus::CLOSED_BY_SYSTEM);
+                // VATSSA: the reason first, so the mentor's email (theory stage) carries it.
                 $training->closed_reason = 'The student has left or is no longer part of our division.';
+                $training->updateStatus(TrainingStatus::CLOSED_BY_SYSTEM);
                 $training->save();
             });
 

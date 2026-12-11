@@ -63,6 +63,7 @@
                                 <option value="{{ $id }}">{{ $data["text"] }}</option>
                             @endforeach
                         </select>
+                    @if(\App\Services\VatssaTheoryStage::on()) @include('vatssa.training.type-options', ['vtPart' => 'div']) @endif {{-- VATSSA: only possible types --}}
                         @error('type')
                             <span class="text-danger">{{ $errors->first('type') }}</span>
                         @enderror
@@ -84,10 +85,14 @@
                         @enderror
                     </div>
 
+                    @if(\App\Services\VatssaTheoryStage::on()) {{-- VATSSA: replaces the Discord and Moodle tick box --}}
+                    @include('vatssa.training.create-discord-override')
+                    @else
                     <div class="mb-3 form-check">
                         <input type="checkbox" class="form-check-input" id="requirementsAcknowledged" name="requirementsAcknowledged" value="1" required>
                         <label class="form-check-label" for="requirementsAcknowledged">I confirm I have checked that this member is in the VATSSA Discord and on Moodle</label>
                     </div>
+                    @endif {{-- VATSSA --}}
 
                     <button type="submit" class="btn btn-success">Create training</button>
                 </form>
@@ -122,4 +127,5 @@
 
     });
 </script>
+@if(\App\Services\VatssaTheoryStage::on()) @include('vatssa.training.type-options', ['vtPart' => 'js']) @endif {{-- VATSSA --}}
 @endsection

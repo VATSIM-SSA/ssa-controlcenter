@@ -6,7 +6,8 @@
         @can('close', $training)
             <a href="{{ route('training.action.close', $training->id) }}" onclick="return confirm('Are you sure you want to close your training?')" class="btn btn-danger"><i class="fas fa-xmark"></i> Close my training</a>
         @endcan
-        @include('vatssa.training.theory-button') {{-- VATSSA --}}
+        @include('vatssa.training.training-dialogs') {{-- VATSSA --}}
+        @isset($vt) @include('vatssa.training.no-shows') @endisset {{-- VATSSA --}}
         @can('togglePreTrainingCompleted', $training)
             @if($training->pre_training_completed)
                 <a href="{{ route('training.action.pretraining', $training->id) }}" onclick="return confirm('Are you sure you want to mark this pre-training as not completed?')" class="btn btn-primary"><i class="fas fa-xmark"></i> Mark pre-training as not completed</a>
@@ -41,14 +42,44 @@
     <i class="fa fa-link"></i>&nbsp;<a id="otl-link" href=""></a>&nbsp;<button type="button" id="otl-link-copy-btn" class="btn btn-sm"><i class="fas fa-copy"></i></button>
 </div>
 
-<div class="row">
-    <div class="col-xl-3 col-md-12 col-sm-12 mb-12">
+@php $vtOwn = \App\Services\VatssaTheoryStage::on() && Auth::id() === $training->user_id; @endphp
+@if($vtOwn) {{-- VATSSA (4 Dec): My training lives here now: the steps and what to do, above the name --}}
+    @php $vtJourney = app(\App\Http\Controllers\VatssaTheoryPagesController::class)->journey($training); @endphp
+    @include('vatssa.training.journey', $vtJourney)
+@endif
+@if($vt->barShown) @include('vatssa.training.staff-actions') @endif {{-- VATSSA: one staff bar; $vt comes from the training.show composer --}}
+@if(! $vt->barShown && \App\Services\VatssaTheoryStage::on()) {{-- VATSSA (3 Dec): mentors and the student get the same header, without staff actions --}}
+    <div class="card shadow mb-4">@include('vatssa.training.staff-head', ['shViewer' => true])</div>
+@endif
+@php
+    $vtHead = \App\Services\VatssaTheoryStage::on() || $vt->barShown;
+    // One layout for everyone while the stage is on (Daniël, 4 Dec). Past the Theory stage the reports take the wide
+    // column on the left and the timeline the right; theory and the application fold away. In the Theory stage the
+    // theory stays open and first. Mentors and the student: requests fold, and interest confirmations show only while
+    // one waits for the student's answer.
+    $vtNew = \App\Services\VatssaTheoryStage::on();
+    $vtSwap = $vtNew && ! $vt->inTheory;
+    $vtViewer = $vtNew && ! $vt->barShown;
+@endphp
+
+@if($vtNew) {{-- VATSSA (4 Dec): one wide box with a tab per section; the sections below move into it (script at the end) --}}
+<div class="card shadow mb-4 vt-tabbox" id="vtTabBox" data-training="{{ $training->id }}">
+    <div class="vt-tabnav" role="tablist"></div>
+    <div class="vt-tabbody"></div>
+</div>
+@endif
+<div class="row {{ $vtSwap ? 'vt-swap-row' : '' }}"> {{-- VATSSA: on a phone, reports then timeline then the rest (4 Dec) --}}
+    <div class="{{ $vtHead ? 'd-none' : 'col-xl-3 col-md-12 col-sm-12 mb-12' }}"> {{-- VATSSA: empty when the header shows --}}
+        @unless($vtHead) {{-- VATSSA: the header replaces the details card --}}
         <div class="card shadow mb-2">
             <div class="card-header bg-primary py-3 d-flex flex-row column-gap-3 pe-0">
                 <h6 class="m-0 fw-bold text-white flex-grow-1">
                     <i class="fas fa-flag"></i>&nbsp;{{ $training->user->first_name }}'s training for {{ $training->getInlineRatings() }}
                 </h6>
 
+                @if(\App\Services\VatssaTheoryStage::on()) {{-- VATSSA: mentor requests go to the shared board --}}
+                    <div class="me-3">@include('vatssa.training.request-menu')</div> {{-- clear of the edge: this header has no right padding --}}
+                @else
                 @can('create', [\App\Models\Task::class])
                     <button class="btn btn-light btn-icon dropdown-toggle" type="button" id="dropdownMenuButton" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
                         <i class="fas fa-hand"></i> Request
@@ -66,6 +97,7 @@
                         </div>
                     </div>
                 @endcan
+                @endif {{-- VATSSA --}}
 
             </div>
             <div class="card-body">
@@ -142,6 +174,7 @@
                     </dd>
                 </dl>
 
+                @unless(\App\Services\VatssaTheoryStage::on()) {{-- VATSSA: in the staff bar while the stage is on --}}
                 <div class="btn-group" role="group" aria-label="Training actions">
                     @can('edit', [\App\Models\Training::class, $training])
                         <a href="{{ route('training.edit', $training->id) }}" class="btn btn-outline-primary btn-icon"><i class="fas fa-pencil"></i>&nbsp;Edit training</a>
@@ -167,9 +200,12 @@
                         @endcan
                     @endif
                 </div>
+                @endunless {{-- VATSSA --}}
             </div>
         </div>
+        @endunless {{-- VATSSA: details card --}}
 
+        @if(! \App\Services\VatssaTheoryStage::on()) {{-- VATSSA: replaced by the staff bar while the stage is on --}}
         @can('update', $training)
             <div class="card shadow mb-4">
 
@@ -232,12 +268,18 @@
                 </div>
             </div>
         @endcan
+        @endif {{-- VATSSA --}}
 
     </div>
 
-    <div class="col-xl-4 col-md-6 col-sm-12 mb-12">
+    <div class="{{ $vtNew ? 'vt-src' : '' }} {{ $vtSwap ? 'col-xl-5 order-xl-2 vt-col' : ($vtHead ? 'col-xl-7' : 'col-xl-4') }} col-md-6 col-sm-12 mb-12 {{ $vtNew ? 'd-flex flex-column' : '' }}"> {{-- VATSSA --}}
 
-        <div class="card shadow mb-4">
+        <div data-vt-tab="Theory" data-vt-order="{{ $vt->inTheory ? 0 : 3 }}">
+        @include('vatssa.training.theory-panel') {{-- VATSSA: theory, attempts, emails, Moodle sync --}}
+        </div>
+
+        <div data-vt-tab="Timeline" data-vt-order="2">
+        <div class="card shadow mb-4 {{ $vtNew ? ($vtSwap ? 'order-1 vt-m2' : 'order-2') : '' }}">
             <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
                 <h6 class="m-0 fw-bold text-white">
                     Timeline
@@ -276,7 +318,7 @@
                                         <i class="fas fa-list-check"></i>
                                     @elseif($activity->type == "COMMENT")
                                         <i class="fas fa-comment"></i>
-                                    @elseif($activity->type == 'PRETRAINING' || $activity->type == 'THEORY')
+                                    @elseif($activity->type == 'PRETRAINING' || $activity->type == 'THEORY' || str_starts_with($activity->type, 'VATSSA_'))
                                         <i class="fas fa-graduation-cap"></i>
                                     @endif
 
@@ -368,6 +410,8 @@
                                                 Not completed
                                             @endif
                                         </span>
+                                    @elseif(str_starts_with($activity->type, 'VATSSA_')) {{-- VATSSA: theory stage lines --}}
+                                        {{ $activity->comment }}
                                     @endif
 
                                 </p>
@@ -389,9 +433,11 @@
                 </ul>
             </div>
         </div>
+        </div> {{-- VATSSA: Timeline tab --}}
 
-        @if($soloEndorsementSummary)
-            <div class="card shadow mb-4">
+        @if($soloEndorsementSummary && ! ($vt->on && $vt->inTheory)) {{-- VATSSA: no solo while on theory --}}
+            <div data-vt-tab="Solo endorsements" data-vt-order="7">
+            <div class="card shadow mb-4 {{ $vtNew ? 'order-2' : '' }}">
                 <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
                     <h6 class="m-0 fw-bold text-white">
                         Solo Endorsements
@@ -450,8 +496,10 @@
                     </details>
                 </div>
             </div>
+            </div> {{-- VATSSA: Solo tab --}}
         @endif
 
+        <div data-vt-tab="Application" data-vt-order="8">
         <div class="card shadow mb-4">
             <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
                 <h6 class="m-0 fw-bold text-white">
@@ -488,12 +536,15 @@
                 @endif
             </div>
         </div>
+        </div> {{-- VATSSA: Application tab --}}
 
     </div>
 
-    <div class="col-xl-5 col-md-6 col-sm-12 mb-12">
+    <div class="{{ $vtNew ? 'vt-src' : '' }} {{ $vtSwap ? 'col-xl-7 order-xl-1 vt-col' : 'col-xl-5' }} col-md-6 col-sm-12 mb-12"> {{-- VATSSA: the wide column past the Theory stage --}}
 
-        <div class="card shadow mb-4 ">
+        @unless($vt->on && $vt->inTheory) {{-- VATSSA: no reports while on theory --}}
+        <div data-vt-tab="Training reports" data-vt-order="1">
+        <div class="card shadow mb-4 vt-m1">
             <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
 
                 @if($training->status->isInProgress())
@@ -507,10 +558,10 @@
                 @if(
                     \Auth::user()->can('create', [\App\Models\OneTimeLink::class, $training, \App\Models\OneTimeLink::TRAINING_REPORT_TYPE]) ||
                     \Auth::user()->can('create', [\App\Models\OneTimeLink::class, $training, \App\Models\OneTimeLink::TRAINING_EXAMINATION_TYPE]) ||
-                    $training->status->isInProgress()
+                    ($training->status->isInProgress() && (! $vtNew || \Auth::user()->can('create', [\App\Models\TrainingReport::class, $training]) || \Auth::user()->can('create', [\App\Models\TrainingExamination::class, $training]))) {{-- VATSSA: no empty Create menu for the student --}}
                 )
                     <div class="dropdown" style="display: inline;">
-                        <button class="btn btn-light btn-icon dropdown-toggle" type="button" id="dropdownMenuButton" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                        <button class="btn btn-light btn-icon dropdown-toggle {{ $vtNew ? 'vt-cta' : '' }}" type="button" id="dropdownMenuButton" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
                             <i class="fas fa-plus"></i> Create
                         </button>
 
@@ -568,7 +619,11 @@
 
             </div>
         </div>
+        </div> {{-- VATSSA: Training reports tab --}}
+        @endunless {{-- VATSSA --}}
 
+        @if(! $vtViewer || \App\Models\TrainingInterest::where('training_id', $training->id)->whereNull('confirmed_at')->where('expired', \App\Helpers\InterestStatus::NOT_EXPIRED)->where('deadline', '>', now())->exists()) {{-- VATSSA: for the mentor only while a check waits for an answer --}}
+        <div data-vt-tab="Interest confirmations" data-vt-order="5">
         <div class="card shadow mb-4">
             <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
                 <h6 class="m-0 fw-bold text-white">
@@ -622,6 +677,20 @@
             </div>
         </div>
 
+        </div> {{-- VATSSA: Interest tab --}}
+        @endif {{-- VATSSA: interest confirmations --}}
+
+        @if($vtOwn)<div data-vt-tab="Emails" data-vt-order="6" data-vt-badge="{{ $vtJourney['emails']->count() ?: '' }}">@include('vatssa.training.my-emails', ['emails' => $vtJourney['emails']])</div>@endif {{-- VATSSA: emails sent to the student --}}
+
+        @if(\App\Services\VatssaTheoryStage::on()) {{-- VATSSA: this training's mentor requests instead of upstream tasks --}}
+            @if($vtViewer)
+                <div data-vt-tab="Requests" data-vt-order="4" data-vt-badge="{{ $vt->openRequests->count() ?: '' }}">
+                    @include('vatssa.training.requests-card')
+                </div>
+            @else
+            @unless($vt->barShown) @include('vatssa.training.requests-card') @endunless {{-- staff see Action needed in the staff bar --}}
+            @endif
+        @else
         <div class="card shadow mb-4">
             <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
                 <h6 class="m-0 fw-bold text-white">
@@ -681,6 +750,7 @@
 
             </div>
         </div>
+        @endif {{-- VATSSA --}}
 
     </div>
 </div>
@@ -690,6 +760,53 @@
         @include('training.parts.taskmodal', ['requestType' => $requestType, 'training' => $training])
     @endif
 @endforeach
+
+@if($vtNew)
+<script>
+(function () {
+    // VATSSA (4 Dec): one tab per section. Order: Training reports, Timeline, Theory, Requests, Interest, Emails, Solo,
+    // Application (Theory first while in the Theory stage). The last tab chosen is remembered for this training.
+    var box = document.getElementById('vtTabBox');
+    if (!box) { return; }
+    var nav = box.querySelector('.vt-tabnav'), body = box.querySelector('.vt-tabbody'), key = 'vt.tab.' + box.dataset.training;
+    var items = Array.prototype.slice.call(document.querySelectorAll('.vt-src [data-vt-tab]'))
+        .sort(function (a, b) { return Number(a.dataset.vtOrder) - Number(b.dataset.vtOrder); });
+    items.forEach(function (el, i) {
+        body.appendChild(el);
+        var b = document.createElement('button');
+        b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = el.dataset.vtTab;
+        if (el.dataset.vtBadge) { var n = document.createElement('i'); n.textContent = el.dataset.vtBadge; b.appendChild(n); }
+        b.addEventListener('click', function () { show(i); });
+        nav.appendChild(b);
+    });
+    function show(i) {
+        items.forEach(function (el, j) { el.hidden = j !== i; nav.children[j].classList.toggle('active', j === i); nav.children[j].setAttribute('aria-selected', j === i); });
+        try { sessionStorage.setItem(key, items[i].dataset.vtTab); } catch (e) {}
+    }
+    window.vtShowTab = function (name) {
+        var i = items.findIndex(function (el) { return el.dataset.vtTab === name; });
+        if (i >= 0) { show(i); }
+        return i >= 0;
+    };
+    var start = 0;
+    try { var saved = sessionStorage.getItem(key); items.forEach(function (el, j) { if (el.dataset.vtTab === saved) { start = j; } }); } catch (e) {}
+    if (items.length) { show(start); } else { box.hidden = true; }
+    // The Create shortcut's one-time links press the Training reports tab's own buttons (their scripts listen by id).
+    document.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-vt-click]');
+        if (b) { var t = document.querySelector(b.dataset.vtClick); if (t) { t.click(); } }
+    });
+    // Add comment: open the Timeline tab and put the cursor in the comment box.
+    document.addEventListener('click', function (e) {
+        if (!e.target.closest('[data-vt-comment]')) { return; }
+        window.vtShowTab('Timeline');
+        box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        var input = document.getElementById('activity_comment');
+        if (input) { setTimeout(function () { input.focus(); }, 350); }
+    });
+})();
+</script>
+@endif
 
 @if($showCompletionControl)
     @can('update', $training)
