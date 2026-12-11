@@ -53,6 +53,8 @@ return new class extends Migration
             $table->string('from_value', 20)->nullable();
             $table->string('to_value', 20)->nullable();
             $table->string('comment_code', 20)->nullable();
+            // A comment written by hand instead of a preset.
+            $table->string('comment_text', 1000)->nullable();
             $table->boolean('fast_track')->default(false);
             $table->unsignedBigInteger('requested_by')->nullable();
             $table->string('note', 500)->nullable();

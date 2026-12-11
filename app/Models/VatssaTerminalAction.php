@@ -13,7 +13,7 @@ class VatssaTerminalAction extends Model
 {
     protected $table = 'vatssa_terminal_actions';
 
-    protected $fillable = ['query_id', 'type', 'from_value', 'to_value', 'comment_code', 'fast_track', 'requested_by', 'note'];
+    protected $fillable = ['query_id', 'type', 'from_value', 'to_value', 'comment_code', 'comment_text', 'fast_track', 'requested_by', 'note'];
 
     protected $casts = ['fast_track' => 'boolean'];
 

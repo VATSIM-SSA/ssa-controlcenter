@@ -53,11 +53,20 @@ class VatssaTerminalController extends Controller
 
         $cid = (int) $request->query('cid') ?: null;
 
+        $comments = VatssaTerminalComment::where('active', true)->orderBy('code')->get();
+        $active = $comments->pluck('code')->flip();
+        $suggest = VatssaTerminal::SUGGESTED_COMMENTS;
+        $suggest['rating'] = array_filter($suggest['rating'], fn ($code) => $active->has($code));
+        foreach (['visiting', 'staff_check', 'transfer_denied_disciplinary', 'transfer_denied'] as $key) {
+            $suggest[$key] = $active->has($suggest[$key]) ? $suggest[$key] : null;
+        }
+
         return view('vatssa.terminal.create', [
+            'suggest' => $suggest,
             'cid' => $cid,
             'memberName' => $cid ? User::find($cid)?->name : null,
             'reason' => array_key_exists((string) $request->query('reason'), VatssaTerminal::REASONS) ? $request->query('reason') : null,
-            'comments' => VatssaTerminalComment::where('active', true)->orderBy('code')->get(),
+            'comments' => $comments,
             'ratings' => VatssaTerminal::ratings(),
             'owner' => config('app.owner_code'),
         ]);

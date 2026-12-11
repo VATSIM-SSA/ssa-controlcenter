@@ -589,7 +589,10 @@ in Administration. Each section's guard and active state include the new permiss
 **Detector:** `tests/Feature/VatssaDiscordRulesTest.php` (sidebar test).
 
 **Also (2026-12-11):** one line after the Groups include, `@include('vatssa.sidebar.terminal')`:
-the Terminal section for `vatssa.terminal.view` and the Query user link for any staff member.
+Terminal log for `vatssa.terminal.view` and Query user for any staff member. Reports gains
+**Membership statistics** (`vatssa.terminal.view`, which is also added to the section's guard and
+active state); Administration gains **Terminal comments** (`vatssa.terminal.comments.manage`,
+likewise added to its guard and active state).
 **Detector:** `tests/Feature/VatssaTerminalTest.php` (sidebar test).
 
 Two items in the Reports section render with no `@can` guard while every other

@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Preset terminal comments')
+@section('title', 'Terminal comments')
 
 @section('content')
 <div class="card shadow mb-4">

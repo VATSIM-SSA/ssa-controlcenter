@@ -3,7 +3,7 @@
 @section('title', 'Division changes')
 
 @section('content')
-<p><a href="{{ route('vatssa.terminal.stats') }}">← Terminal statistics</a></p>
+<p><a href="{{ route('vatssa.terminal.stats') }}">← Membership statistics</a></p>
 <h4 class="mb-3">{{ $before->taken_at->toEuropeanDate() }} to {{ $snapshot->taken_at->toEuropeanDate() }}</h4>
 <div class="row">
     <div class="col-xl-4 col-lg-12">

@@ -142,6 +142,25 @@ class VatssaTerminalTest extends TestCase
     }
 
     #[Test]
+    public function a_comment_can_be_written_by_hand(): void
+    {
+        $this->log($this->operator, ['actions' => ['comment' => ['on' => '1', 'comment_code' => 'other']]])->assertSessionHasErrors('actions.comment.comment_text');
+        $this->log($this->operator, ['actions' => ['comment' => ['on' => '1', 'comment_code' => 'other', 'comment_text' => 'SSA | MM - CERT accessed for a one-off check.']]])
+            ->assertSessionHasNoErrors();
+        $action = VatssaTerminalQuery::sole()->actions()->sole();
+        $this->assertNull($action->comment_code);
+        $this->assertSame('SSA | MM - CERT accessed for a one-off check.', $action->comment_text);
+        $this->actingAs($this->operator)->get(route('vatssa.terminal.show', $action->query_id))->assertSee('CERT accessed for a one-off check');
+    }
+
+    #[Test]
+    public function the_form_suggests_only_active_presets(): void
+    {
+        $this->actingAs($this->operator)->get(route('vatssa.terminal.create'))->assertOk()
+            ->assertViewHas('suggest', fn ($s) => $s['rating']['S1>S2'] === 'SSA-VT-003' && ! isset($s['rating']['C1>C3']) && $s['visiting'] === 'SSA-VT-013');
+    }
+
+    #[Test]
     public function a_retired_comment_cannot_be_picked_for_a_new_entry(): void
     {
         $this->log($this->operator, ['actions' => ['comment' => ['on' => '1', 'comment_code' => 'SSA-VT-011']]])->assertSessionHasErrors('actions.comment.comment_code');
@@ -389,7 +408,8 @@ class VatssaTerminalTest extends TestCase
     public function the_sidebar_shows_terminal_to_operators_and_query_user_to_staff(): void
     {
         $this->actingAs($this->operator)->get(route('vatssa.terminal.index'))->assertSee(route('vatssa.terminal.create'))
-            ->assertSee(route('vatssa.query-user'))->assertDontSee(route('vatssa.terminal.comments'));
+            ->assertSee(route('vatssa.query-user'))->assertSee('Membership statistics')->assertDontSee(route('vatssa.terminal.comments'));
+        $this->actingAs($this->operator)->get(route('vatssa.query-user'))->assertDontSee(route('vatssa.terminal.create'));
         $this->actingAs($this->admin)->get(route('vatssa.terminal.index'))->assertSee(route('vatssa.terminal.comments'));
 
         $this->actingAs($this->withRole('mentor'))->get(route('vatssa.query-user'))->assertOk()

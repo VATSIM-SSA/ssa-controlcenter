@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Terminal statistics')
+@section('title', 'Membership statistics')
 
 @use('App\Services\VatssaTerminal')
 

@@ -72,6 +72,22 @@ class VatssaTerminal
     public const REGION = 'EMEA';
 
     /**
+     * The preset comment the form suggests. Rating changes are keyed "FROM>TO", fast track
+     * "FT:FROM>TO". A suggestion is only made while that preset is active.
+     */
+    public const SUGGESTED_COMMENTS = [
+        'rating' => [
+            'OBS>S1' => 'SSA-VT-001', 'S1>S2' => 'SSA-VT-003', 'S2>S3' => 'SSA-VT-004', 'S3>C1' => 'SSA-VT-005',
+            'FT:OBS>S1' => 'SSA-VT-006', 'FT:S1>S2' => 'SSA-VT-007', 'FT:S2>S3' => 'SSA-VT-008',
+            'C1>I1' => 'SSA-VT-010', 'C1>C3' => 'SSA-VT-011', 'I1>I3' => 'SSA-VT-012', 'I1>C1' => 'SSA-VT-002', 'I3>C3' => 'SSA-VT-015',
+        ],
+        'visiting' => 'SSA-VT-013',
+        'staff_check' => 'SSA-VT-014',
+        'transfer_denied_disciplinary' => 'SSA-VT-009',
+        'transfer_denied' => 'SSA-VT-016',
+    ];
+
+    /**
      * @return array<int, string>
      */
     public static function ratings(): array
@@ -217,10 +233,20 @@ class VatssaTerminal
             }
             if (in_array('comment_code', $spec['fields'], true)) {
                 $code = (string) ($row['comment_code'] ?? '');
-                if (! VatssaTerminalComment::whereKey($code)->where('active', true)->exists()) {
-                    $errors["{$key}.comment_code"] = 'Pick the comment that was added.';
+                if ($code === 'other') {
+                    // Written by hand, not a preset.
+                    $text = trim((string) ($row['comment_text'] ?? ''));
+                    if ($text === '') {
+                        $errors["{$key}.comment_text"] = 'Paste the comment you added.';
+                    }
+                    $action['comment_code'] = null;
+                    $action['comment_text'] = mb_substr($text, 0, 1000);
+                } else {
+                    if (! VatssaTerminalComment::whereKey($code)->where('active', true)->exists()) {
+                        $errors["{$key}.comment_code"] = 'Pick the comment that was added.';
+                    }
+                    $action['comment_code'] = $code;
                 }
-                $action['comment_code'] = $code;
             }
             if (in_array('from', $spec['fields'], true)) {
                 $from = strtoupper(trim((string) ($row['from'] ?? '')));

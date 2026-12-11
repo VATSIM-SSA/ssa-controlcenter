@@ -60,6 +60,7 @@
                                 @if($action->fast_track)<span class="text-secondary"> · fast track</span>@endif
                                 @unless($spec['used'])<span class="text-secondary small"> · not normally used</span>@endunless
                                 @if($action->comment_code)<div class="tl-comment-text">{{ $action->comment_code }}: {{ $action->comment?->text }}</div>@endif
+                                @if($action->comment_text)<div class="tl-comment-text">Own text: {{ $action->comment_text }}</div>@endif
                                 @if($action->requested_by)<div class="tl-comment-text">Requested by {{ $requesters->get($action->requested_by)?->name }} {{ $action->requested_by }}</div>@endif
                                 @if($action->note)<div class="tl-comment-text">{{ $action->note }}</div>@endif
                             </div>
