@@ -9,6 +9,8 @@ Each page has two parts: **for staff** (what you see and can do) and **how it wo
 | Groups: named lists of people, with managers | [groups.md](groups.md) |
 | Discord role sync: the profile button, the Discord line, instant sync | [discord-sync.md](discord-sync.md) |
 | Training: theory mark, Requires attention and Stalled flags | [training.md](training.md) |
+| Theory stage: Moodle enrolment and results, the Theory list, overrides, the email log | [theory-stage.md](theory-stage.md) |
+| Theory stage in full: every rule, page and email, the go-live checklist, the demo and tests | [theory-stage-explained.md](theory-stage-explained.md) |
 | Roles and permissions | [roles.md](roles.md) |
 
 Every change to an upstream file is listed in [`PATCHES.md`](../PATCHES.md), with the test that catches it if upstream moves underneath us. When you add a VATSSA feature, add or update its page here in the same pull request.

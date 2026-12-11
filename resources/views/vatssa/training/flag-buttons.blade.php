@@ -1,4 +1,5 @@
-{{-- VATSSA: staff-only training flags (Requires attention, Stalled). Included from vatssa/training/theory-button.blade.php. --}}
+{{-- VATSSA: staff-only training flags (Requires attention, Stalled). Shown in the page header by training-dialogs
+     while the theory stage is off; with the stage on, tasks (requests) replace them. --}}
 @can('toggleTrainingFlags', $training)
     <form method="POST" action="{{ route('training.action.attention', $training->id) }}" class="d-inline">
         @csrf

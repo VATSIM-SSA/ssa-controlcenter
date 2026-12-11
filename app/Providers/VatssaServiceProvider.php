@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\VatssaGroup;
 use App\Models\VatssaGroupMember;
 use App\Services\VatssaDiscordState;
+use App\Services\VatssaTheoryStage;
 use App\Services\VatssaTrainingFlags;
 use App\Services\VatssaVatsimFacts;
 use App\Tasks\Types\TheoreticalExam;
@@ -49,12 +50,16 @@ class VatssaServiceProvider extends ServiceProvider
             return $ability === 'togglePreTrainingCompleted' ? false : null;
         });
 
-        // Staff with training.update in the training's area mark the theory as
-        // passed: Pipeline Coordinator, ATC Training Manager, admin. Not mentors,
-        // not students. Open trainings only.
+        // Until the theory stage is on, staff with training.update in the training's area mark
+        // the theory as passed by hand, on open trainings only.
         Gate::define('toggleTheoryCompleted', function (User $user, Training $training) {
-            return $training->status->isOpen() && $user->hasPermission('training.update', $training->area);
+            return ! VatssaTheoryStage::on() && $training->status->isOpen() && $user->hasPermission('training.update', $training->area);
         });
+
+        // The theory stage: Moodle results, the Theory list, gates, overrides,
+        // automatic enrolment, the email log. While it is on there is no hand-set
+        // mark: exam results set Passed, and only training.override sets Overridden.
+        VatssaTheoryStage::register($this->app);
 
         $this->registerTrainingFlags();
 
@@ -173,6 +178,7 @@ class VatssaServiceProvider extends ServiceProvider
             if ($user->wasChanged('email') && $user->email === VatssaDiscordSyncController::PSEUDONYMISED_EMAIL) {
                 VatssaDiscordSyncController::forgetUser($user->id);
                 VatssaGroup::forgetUser($user->id);
+                VatssaTheoryStage::forgetMember($user->id, deleted: false);
             } elseif ($user->wasChanged(['rating', 'division'])) {
                 VatssaVatsimFacts::fromUser($user);
                 VatssaDiscordSyncController::queueAuto($user->id);
@@ -181,6 +187,7 @@ class VatssaServiceProvider extends ServiceProvider
         User::deleted(function (User $user) {
             VatssaDiscordSyncController::forgetUser($user->id);
             VatssaGroup::forgetUser($user->id);
+            VatssaTheoryStage::forgetMember($user->id, deleted: true);
         });
     }
 

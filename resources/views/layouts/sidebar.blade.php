@@ -25,12 +25,16 @@
                 $pendingTaskCount = \Auth::user()->tasks->where('status', \App\Helpers\TaskStatus::PENDING)->count();
             @endphp
 
+            @if(! \App\Services\VatssaTheoryStage::on() || $pendingTaskCount) {{-- VATSSA: replaced by requests on Open Requests; shown only while old tasks are pending --}}
             <x-sidebar.item :href="route('tasks')" icon="fa-list" title="Tasks" :active="Route::is('tasks')">
                 @if($pendingTaskCount)
                     <span class="badge text-bg-danger">{{ $pendingTaskCount }}</span>
                 @endif
             </x-sidebar.item>
+            @endif
         @endcan
+
+        @include('vatssa.sidebar.my-training') {{-- VATSSA --}}
 
         @can('view', \App\Models\Booking::class)
             <x-sidebar.item :href="route('booking')" icon="fa-calendar" title="Booking" :active="Route::is('booking*')" />
@@ -65,8 +69,14 @@
             @can('fir.management.reports.view')
 
                 {{-- Nav Item - Pages Collapse Menu --}}
-                <x-sidebar.section icon="fa-flag" title="Requests" :active="Route::is('requests') || Route::is('requests.history')" id="collapseReq">
+                <x-sidebar.section icon="fa-flag" title="Requests" :active="Route::is('requests') || Route::is('requests.history') || Route::is('vatssa.theory.list') || Route::is('vatssa.requests.index')" id="collapseReq">
+                    @can('vatssaTheoryList') {{-- VATSSA --}}
+                        <x-sidebar.item :href="route('vatssa.theory.list')" title="Theory" collapse />
+                    @endcan
                     <x-sidebar.item :href="route('requests')" title="Open Requests" collapse />
+                    @if(\App\Services\VatssaTheoryStage::on() && Auth::user()->can('vatssaRequests')) {{-- VATSSA (3 Dec): every open request and task --}}
+                        @can('vatssaSpecialRequests')<x-sidebar.item :href="route('vatssa.requests.index')" title="Special requests" collapse />@endcan
+                    @endif
                     <x-sidebar.item :href="route('requests.history')" title="Closed Requests" collapse />
                 </x-sidebar.section>
             @endcan
@@ -135,6 +145,10 @@
                 @can('training.activities.view')
                     <x-sidebar.item :href="route('reports.activities')" title="Training Activities" collapse />
                 @endcan
+                @can('training.statistics.view') {{-- VATSSA --}}
+                    <x-sidebar.item :href="route('vatssa.stats.pipeline')" title="Pipeline overview" collapse />
+                    <x-sidebar.item :href="route('vatssa.stats.theory')" title="Theory and waiting" collapse />
+                @endcan
 
                 @can('viewMentors', \App\Models\ManagementReport::class)
                     <x-sidebar.item :href="route('reports.mentors')" title="Mentors" collapse />
@@ -151,7 +165,7 @@
             </x-sidebar.section>
         @endif
 
-        @if(auth()->user()->canAny(['system.health.view', 'notifications.templates.manage', 'vatssa.discord.rules.view']) || auth()->user()->can('viewAny', App\Models\Position::class))
+        @if(auth()->user()->canAny(['system.health.view', 'notifications.templates.manage', 'vatssa.discord.rules.view', 'vatssa.theory.exams.manage', 'vatssa.templates.manage']) || auth()->user()->can('viewAny', App\Models\Position::class))
 
             {{-- Nav Item - Utilities Collapse Menu --}}
             <x-sidebar.section icon="fa-cogs" title="Administration" :active="Route::is('admin.*') || Route::is('positions.*') || Route::is('vote.overview') || Route::is('vatssa.discord.rules.*')" id="collapseUtilities">
@@ -161,15 +175,18 @@
                     <x-sidebar.item :href="route('admin.logs')" title="Logs" collapse />
                 @endcan
 
-                @can('notifications.templates.manage')
-                    <x-sidebar.item :href="route('admin.templates')" title="Notification templates" collapse />
-                @endcan
                 @can('viewAny', App\Models\Position::class)
                     <x-sidebar.item :href="route('positions.index')" title="Positions" collapse />
                 @endcan
                 @can('vatssa.discord.rules.view')
                     <x-sidebar.item :href="route('vatssa.discord.rules.index')" title="Discord rules" collapse />
                 @endcan
+                @can('vatssa.theory.exams.manage') {{-- VATSSA --}}
+                    <x-sidebar.item :href="route('vatssa.admin.theory-exams')" title="Theory exams" collapse />
+                @endcan
+                @if(Auth::user()->can('vatssa.templates.manage') || Auth::user()->can('notifications.templates.manage')) {{-- VATSSA: includes upstream's Notification templates --}}
+                    <x-sidebar.item :href="route('vatssa.admin.templates')" title="Email templates" collapse />
+                @endif
             </x-sidebar.section>
 
         @endif

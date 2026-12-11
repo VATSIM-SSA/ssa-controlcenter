@@ -1,5 +1,7 @@
 # Training additions
 
+> This page describes Control Center with `VATSSA_THEORY_STAGE` off. With it on, Moodle sets the theory state and tasks replace the two flags: see [theory-stage-explained.md](theory-stage-explained.md).
+
 ## For staff
 
 **Theory mark.** VATSSA's theory exam runs in Moodle, so staff mark a training's theory as passed in Control Center. The button sits beside the training's title buttons. A badge shows next to the state, on the training page and on Open requests. The mark is written to the training's timeline.
