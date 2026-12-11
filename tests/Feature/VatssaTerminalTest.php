@@ -1,0 +1,410 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Mail\VatssaTerminalOutcomeMail;
+use App\Models\Area;
+use App\Models\User;
+use App\Models\VatssaRosterSnapshot;
+use App\Models\VatssaTerminalComment;
+use App\Models\VatssaTerminalQuery;
+use App\Services\VatssaDiscordState;
+use App\Services\VatssaRosterChanges;
+use App\Services\VatssaTerminal;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
+use Tests\TestCase;
+
+// VATSSA: the Terminal log, Query user and roster statistics (11 Dec 2026).
+class VatssaTerminalTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $operator;
+
+    private User $admin;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->operator = $this->withRole('terminal-operator');
+        $this->admin = $this->withRole('admin');
+        Mail::fake();
+    }
+
+    private function withRole(?string $role, array $attributes = []): User
+    {
+        $user = User::factory()->create($attributes);
+        if ($role) {
+            $areaScoped = config("roles.roles.{$role}.scope") === 'area';
+            $user->roleAssignments()->create(['role' => $role, 'area_id' => $areaScoped ? Area::factory()->create()->id : null]);
+        }
+
+        return $user->fresh();
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    private function log(User $as, array $overrides = [])
+    {
+        return $this->actingAs($as)->post(route('vatssa.terminal.store'), array_merge([
+            'cid' => 1500100,
+            'member_name' => 'Thandi Mokoena',
+            'reason' => 'rating_update',
+        ], $overrides));
+    }
+
+    #[Test]
+    public function only_terminal_operators_and_admins_see_and_log(): void
+    {
+        foreach ([null, 'mentor', 'atc-training-manager', 'pipeline-coordinator'] as $role) {
+            $user = $this->withRole($role);
+            $this->actingAs($user)->get(route('vatssa.terminal.index'))->assertForbidden();
+            $this->actingAs($user)->get(route('vatssa.terminal.create'))->assertForbidden();
+            $this->actingAs($user)->get(route('vatssa.terminal.stats'))->assertForbidden();
+            $this->log($user)->assertForbidden();
+        }
+        $this->assertSame(0, VatssaTerminalQuery::count());
+
+        foreach ([$this->operator, $this->admin] as $user) {
+            $this->actingAs($user)->get(route('vatssa.terminal.index'))->assertOk();
+            $this->actingAs($user)->get(route('vatssa.terminal.create'))->assertOk()->assertSee('SSA-VT-001');
+            $this->actingAs($user)->get(route('vatssa.terminal.stats'))->assertOk();
+            $this->log($user)->assertRedirect();
+        }
+        $this->assertSame(2, VatssaTerminalQuery::count());
+    }
+
+    #[Test]
+    public function the_role_is_not_held_by_admin_but_admin_has_every_right(): void
+    {
+        $this->assertFalse($this->admin->hasRole('terminal-operator'));
+        $this->assertTrue($this->admin->can('vatssa.terminal.log'));
+        $this->assertTrue($this->admin->can('vatssa.terminal.comments.manage'));
+        $this->assertFalse($this->operator->can('vatssa.terminal.comments.manage'));
+    }
+
+    #[Test]
+    public function a_rating_upgrade_is_logged_with_its_actions(): void
+    {
+        $member = User::factory()->create(['id' => 1500200]);
+        $this->log($this->operator, [
+            'cid' => 1500200, 'member_name' => '',
+            'actions' => [
+                'comment' => ['on' => '1', 'comment_code' => 'SSA-VT-003'],
+                'rating_change' => ['on' => '1', 'from' => 'S1', 'to' => 'S2', 'requested_by' => '1500300', 'fast_track' => '0'],
+                'dupe_check' => ['on' => '0'],
+            ],
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $query = VatssaTerminalQuery::with('actions')->sole();
+        $this->assertSame($member->name, $query->member_name);
+        $this->assertSame($this->operator->id, (int) $query->opened_by);
+        $this->assertNull($query->decision);
+        $this->assertEqualsCanonicalizing(['comment', 'rating_change'], $query->actions->pluck('type')->all());
+        $rating = $query->actions->firstWhere('type', 'rating_change');
+        $this->assertSame(['S1', 'S2', 1500300, false], [$rating->from_value, $rating->to_value, (int) $rating->requested_by, $rating->fast_track]);
+        Mail::assertNothingSent();
+
+        $this->actingAs($this->operator)->get(route('vatssa.terminal.show', $query))->assertOk()->assertSee('S1 → S2', false)->assertSee('SSA-VT-003');
+        $this->actingAs($this->operator)->get(route('vatssa.terminal.index', ['cid' => 1500200]))->assertOk()->assertSee('1500200');
+    }
+
+    #[Test]
+    public function looking_without_doing_anything_is_allowed(): void
+    {
+        $this->log($this->operator, ['reason' => 'staff_check'])->assertRedirect();
+        $this->assertSame(0, VatssaTerminalQuery::sole()->actions()->count());
+    }
+
+    #[Test]
+    public function other_needs_a_reason_and_unused_actions_need_a_note(): void
+    {
+        $this->log($this->operator, ['reason' => 'other'])->assertSessionHasErrors('reason_other');
+        $this->log($this->operator, ['actions' => ['dupe_check' => ['on' => '1']]])->assertSessionHasErrors('actions.dupe_check.note');
+        $this->log($this->operator, ['actions' => ['referred_pilot_training' => ['on' => '1']]])->assertSessionHasErrors('actions.referred_pilot_training.note');
+        $this->log($this->operator, ['actions' => ['subdivision_change' => ['on' => '1', 'from' => 'A', 'to' => 'B']]])->assertSessionHasErrors('actions.subdivision_change.note');
+        $this->log($this->operator, ['actions' => ['other' => ['on' => '1']]])->assertSessionHasErrors('actions.other.note');
+        $this->log($this->operator, ['actions' => ['comment' => ['on' => '1', 'comment_code' => 'NOPE']]])->assertSessionHasErrors('actions.comment.comment_code');
+        $this->log($this->operator, ['actions' => ['rating_change' => ['on' => '1', 'from' => 'S2', 'to' => 'S2']]])->assertSessionHasErrors('actions.rating_change.to');
+        $this->assertSame(0, VatssaTerminalQuery::count());
+
+        $this->log($this->operator, ['reason' => 'other', 'reason_other' => 'Suspected underage', 'actions' => [
+            'referred_membership' => ['on' => '1'],
+            'dupe_check' => ['on' => '1', 'note' => 'Asked by VATSIM Membership'],
+        ]])->assertSessionHasNoErrors();
+        $this->assertSame('Suspected underage', VatssaTerminalQuery::sole()->reason_other);
+    }
+
+    #[Test]
+    public function a_retired_comment_cannot_be_picked_for_a_new_entry(): void
+    {
+        $this->log($this->operator, ['actions' => ['comment' => ['on' => '1', 'comment_code' => 'SSA-VT-011']]])->assertSessionHasErrors('actions.comment.comment_code');
+    }
+
+    #[Test]
+    public function a_transfer_from_outside_emea_is_denied_referred_and_marked_opened_in_error(): void
+    {
+        $this->log($this->operator, [
+            'reason' => 'transfer_in', 'previous_region' => 'amas', 'previous_division' => 'usa',
+            'decision' => 'approved', 'send_email' => '1', 'email' => 'pilot@example.com',
+        ])->assertSessionHasNoErrors();
+
+        $query = VatssaTerminalQuery::sole();
+        $this->assertSame(['denied', 'not_emea', true, 'AMAS', 'USA'], [$query->decision, $query->deny_reason, $query->opened_in_error, $query->previous_region, $query->previous_division]);
+        $this->assertSame(0, $query->actions()->where('type', 'division_change')->count());
+        Mail::assertSent(VatssaTerminalOutcomeMail::class, fn ($mail) => $mail->hasTo('pilot@example.com')
+            && $mail->mailSubject === 'Your transfer request to VATSSA'
+            && str_contains(implode(' ', $mail->textLines), 'my.vatsim.net'));
+        $this->assertNotNull($query->fresh()->email_sent_at);
+    }
+
+    #[Test]
+    public function an_approved_transfer_records_the_division_change_and_emails_without_storing_the_address(): void
+    {
+        $this->log($this->operator, [
+            'reason' => 'transfer_in', 'member_name' => 'ojas lochan', 'previous_region' => 'EMEA', 'previous_division' => 'uk',
+            'decision' => 'approved', 'send_email' => '1', 'email' => 'ojas@example.com',
+            'actions' => ['comment' => ['on' => '1', 'comment_code' => 'SSA-VT-001']],
+        ])->assertSessionHasNoErrors()->assertSessionHas('success', fn ($m) => str_contains($m, 'email was sent'));
+
+        $query = VatssaTerminalQuery::with('actions')->sole();
+        $division = $query->actions->firstWhere('type', 'division_change');
+        $this->assertSame(['UK', config('app.owner_code')], [$division->from_value, $division->to_value]);
+        Mail::assertSent(VatssaTerminalOutcomeMail::class, fn ($mail) => $mail->hasTo('ojas@example.com')
+            && $mail->firstName === 'Ojas'
+            && str_contains(implode(' ', $mail->textLines), 'was successful'));
+
+        foreach (['vatssa_terminal_queries', 'vatssa_terminal_actions'] as $table) {
+            $this->assertStringNotContainsString('ojas@example.com', json_encode(DB::table($table)->get()));
+        }
+    }
+
+    #[Test]
+    public function the_division_change_given_by_hand_is_kept(): void
+    {
+        $this->log($this->operator, [
+            'reason' => 'transfer_in', 'previous_region' => 'EMEA', 'previous_division' => 'EUD', 'decision' => 'approved', 'send_email' => '0',
+            'actions' => ['division_change' => ['on' => '1', 'from' => 'EUD', 'to' => 'SSA']],
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(1, VatssaTerminalQuery::sole()->actions()->where('type', 'division_change')->count());
+        Mail::assertNothingSent();
+    }
+
+    #[Test]
+    public function a_denied_transfer_needs_its_reason_and_other_reasons_go_into_the_email(): void
+    {
+        $base = ['reason' => 'transfer_in', 'previous_region' => 'EMEA', 'previous_division' => 'EUD', 'send_email' => '0'];
+        $this->log($this->operator, $base)->assertSessionHasErrors('decision');
+        $this->log($this->operator, $base + ['decision' => 'denied'])->assertSessionHasErrors('deny_reason');
+        $this->log($this->operator, $base + ['decision' => 'denied', 'deny_reason' => 'other'])->assertSessionHasErrors('deny_other');
+        $this->log($this->operator, $base + ['decision' => 'maybe'])->assertSessionHasErrors('decision');
+        $this->log($this->operator, ['reason' => 'transfer_in', 'previous_region' => 'EMEA'])->assertSessionHasErrors('previous_division');
+        $this->assertSame(0, VatssaTerminalQuery::count());
+
+        $this->log($this->operator, ['send_email' => '1', 'email' => 'a@example.com', 'decision' => 'denied', 'deny_reason' => 'other', 'deny_other' => 'Your account is under 90 days old.'] + $base)
+            ->assertSessionHasNoErrors();
+        Mail::assertSent(VatssaTerminalOutcomeMail::class, fn ($mail) => str_contains(implode(' ', $mail->textLines), 'under 90 days old')
+            && str_contains(implode(' ', $mail->textLines), 'unsuccessful'));
+    }
+
+    #[Test]
+    public function sending_the_email_needs_an_address(): void
+    {
+        $this->log($this->operator, ['reason' => 'transfer_in', 'previous_region' => 'EMEA', 'previous_division' => 'EUD', 'decision' => 'approved', 'send_email' => '1'])
+            ->assertSessionHasErrors('email');
+        $this->assertSame(0, VatssaTerminalQuery::count());
+    }
+
+    #[Test]
+    public function a_failed_email_keeps_the_entry_and_says_so(): void
+    {
+        Mail::shouldReceive('to')->andThrow(new RuntimeException('SMTP down'));
+        $this->log($this->operator, ['reason' => 'transfer_in', 'previous_region' => 'EMEA', 'previous_division' => 'EUD', 'decision' => 'approved', 'send_email' => '1', 'email' => 'a@example.com'])
+            ->assertSessionHas('success', fn ($m) => str_contains($m, 'could NOT be sent'));
+        $this->assertNull(VatssaTerminalQuery::sole()->email_sent_at);
+    }
+
+    #[Test]
+    public function a_visiting_check_needs_its_verdict_and_no_other_reason_keeps_one(): void
+    {
+        $this->log($this->operator, ['reason' => 'visiting'])->assertSessionHasErrors('decision');
+        $this->log($this->operator, ['reason' => 'visiting', 'decision' => 'approved'])->assertSessionHasErrors('decision');
+        $this->log($this->operator, ['reason' => 'visiting', 'decision' => 'not_accepted'])->assertSessionHasNoErrors();
+        $this->assertSame('not_accepted', VatssaTerminalQuery::sole()->decision);
+
+        $this->log($this->operator, ['reason' => 'staff_check', 'decision' => 'approved', 'deny_reason' => 'other', 'previous_region' => 'EMEA'])->assertSessionHasNoErrors();
+        $staff = VatssaTerminalQuery::where('reason', 'staff_check')->sole();
+        $this->assertNull($staff->decision);
+        $this->assertNull($staff->deny_reason);
+        $this->assertNull($staff->previous_region);
+    }
+
+    #[Test]
+    public function an_open_cannot_be_dated_in_the_future(): void
+    {
+        $this->log($this->operator, ['opened_at' => now()->addDay()->format('Y-m-d\TH:i')])->assertSessionHasErrors('opened_at');
+        $this->log($this->operator, ['opened_at' => now()->subDay()->format('Y-m-d\TH:i')])->assertSessionHasNoErrors();
+        $this->assertTrue(VatssaTerminalQuery::sole()->opened_at->isYesterday());
+    }
+
+    #[Test]
+    public function preset_comments_are_admin_only_and_keep_their_code(): void
+    {
+        $this->actingAs($this->operator)->get(route('vatssa.terminal.comments'))->assertForbidden();
+        $this->actingAs($this->operator)->post(route('vatssa.terminal.comments.save'), ['code' => 'SSA-VT-017', 'label' => 'x', 'text' => 'y'])->assertForbidden();
+
+        $this->actingAs($this->admin)->get(route('vatssa.terminal.comments'))->assertOk()->assertSee('SSA-VT-016');
+        $this->actingAs($this->admin)->post(route('vatssa.terminal.comments.save'), ['code' => 'SSA-VT-017', 'label' => 'S3 to C1 FT', 'text' => 'SSA | MM - test', 'active' => '1'])->assertSessionHasNoErrors();
+        $this->actingAs($this->admin)->post(route('vatssa.terminal.comments.save'), ['code' => 'SSA-VT-001', 'label' => 'OBS to S1', 'text' => 'changed', 'active' => '0'])->assertSessionHasNoErrors();
+        $this->actingAs($this->admin)->post(route('vatssa.terminal.comments.save'), ['code' => 'bad code', 'label' => 'x', 'text' => 'y'])->assertSessionHasErrors('code');
+
+        $this->assertSame(17, VatssaTerminalComment::count());
+        $this->assertFalse(VatssaTerminalComment::find('SSA-VT-001')->active);
+    }
+
+    #[Test]
+    public function query_user_is_for_any_staff_member_and_is_cached(): void
+    {
+        Http::fake(['api.vatsim.net/v2/members/1768227' => Http::response([
+            'id' => 1768227, 'rating' => 3, 'pilotrating' => 0, 'militaryrating' => 0, 'susp_date' => null,
+            'reg_date' => '2023-11-29T10:33:33', 'region_id' => 'EMEA', 'division_id' => 'SSA', 'subdivision_id' => null, 'lastratingchange' => '2025-01-16T18:24:15',
+        ])]);
+
+        $this->actingAs($this->withRole(null))->get(route('vatssa.query-user', ['cid' => 1768227]))->assertForbidden();
+
+        $mentor = $this->withRole('mentor');
+        $this->actingAs($mentor)->get(route('vatssa.query-user', ['cid' => 1768227]))->assertOk()
+            ->assertSee('S2')->assertSee('P0')->assertSee('M0')->assertSee('EMEA')->assertDontSee('Terminal log for');
+        $this->actingAs($mentor)->get(route('vatssa.query-user', ['cid' => 1768227]))->assertOk();
+        Http::assertSentCount(1);
+
+        $this->actingAs($this->operator)->get(route('vatssa.query-user', ['cid' => 1768227]))->assertOk()->assertSee('Terminal log for 1768227');
+        $this->actingAs($mentor)->get(route('vatssa.query-user', ['cid' => 'abc']))->assertSessionHasErrors('cid');
+    }
+
+    #[Test]
+    public function query_user_says_when_there_is_no_such_member_or_vatssa_must_wait(): void
+    {
+        Http::fake([
+            'api.vatsim.net/v2/members/1000001' => Http::response(['detail' => 'Not Found'], 404),
+            'api.vatsim.net/v2/members/1000002' => Http::response([], 429, ['Retry-After' => '60']),
+        ]);
+        $mentor = $this->withRole('mentor');
+        $this->actingAs($mentor)->get(route('vatssa.query-user', ['cid' => 1000001]))->assertSee('no member with ID 1000001');
+        $this->actingAs($mentor)->get(route('vatssa.query-user', ['cid' => 1000002]))->assertSee('slow down');
+
+        // VATSIM asked to wait: the next lookup asks nothing.
+        Cache::flush();
+        $this->actingAs($mentor)->get(route('vatssa.query-user', ['cid' => 1000003]))->assertSee('slow down');
+        Http::assertSentCount(2);
+    }
+
+    /**
+     * @param  array<int, int>  $members  cid => rating
+     */
+    private function snapshot(array $members, string $when): VatssaRosterSnapshot
+    {
+        $snapshot = VatssaRosterSnapshot::create(['taken_at' => $when, 'member_count' => count($members)]);
+        foreach ($members as $cid => $rating) {
+            DB::table('vatssa_roster_snapshot_members')->insert(['snapshot_id' => $snapshot->id, 'cid' => $cid, 'rating' => $rating]);
+        }
+
+        return $snapshot;
+    }
+
+    #[Test]
+    public function a_snapshot_needs_a_fresh_pull_and_copies_the_division_list(): void
+    {
+        $changes = app(VatssaRosterChanges::class);
+        try {
+            $changes->take();
+            $this->fail('A snapshot without a pull must be refused.');
+        } catch (RuntimeException) {
+        }
+
+        VatssaDiscordState::put('vatsim_pull_at', now()->subDays(2)->toIso8601String());
+        $this->expectExceptionMessage('not from the last day');
+        try {
+            $changes->take();
+        } finally {
+            VatssaDiscordState::put('vatsim_pull_at', now()->subHour()->toIso8601String());
+            DB::table('vatssa_vatsim_members')->insert([
+                ['cid' => 1500001, 'rating' => 2, 'division' => 'SSA', 'in_org' => true, 'needs_lookup' => false],
+                ['cid' => 1500002, 'rating' => 3, 'division' => 'EUD', 'in_org' => false, 'needs_lookup' => false],
+            ]);
+            $snapshot = $changes->take();
+            $this->assertSame(1, $snapshot->member_count);
+            $this->assertSame([1500001], DB::table('vatssa_roster_snapshot_members')->where('snapshot_id', $snapshot->id)->pluck('cid')->map(fn ($c) => (int) $c)->all());
+        }
+    }
+
+    #[Test]
+    public function changes_between_snapshots_match_the_log_and_flag_unlogged_ratings(): void
+    {
+        $owner = config('app.owner_code');
+        $before = $this->snapshot([1600001 => 2, 1600002 => 3, 1600003 => 3, 1600004 => 2, 1600005 => 4, 1600006 => 2], '2026-11-01 06:15:00');
+        $after = $this->snapshot([1600001 => 3, 1600002 => 4, 1600003 => 0, 1600004 => 2, 1600007 => 1, 1600008 => 2], '2026-11-15 06:15:00');
+
+        // 1600001 S1→S2 logged; 1600002 S2→S3 not logged; 1600003 to SUS is VATSIM's own.
+        $logged = VatssaTerminalQuery::create(['cid' => 1600001, 'reason' => 'rating_update', 'opened_by' => $this->operator->id, 'opened_at' => '2026-11-05 12:00:00']);
+        $logged->actions()->create(['type' => 'rating_change', 'from_value' => 'S1', 'to_value' => 'S2']);
+        // 1600002 logged, but for another rating: still flagged.
+        $wrong = VatssaTerminalQuery::create(['cid' => 1600002, 'reason' => 'rating_update', 'opened_by' => $this->operator->id, 'opened_at' => '2026-11-05 12:00:00']);
+        $wrong->actions()->create(['type' => 'rating_change', 'from_value' => 'S2', 'to_value' => 'C1']);
+        // 1600007 joined through an approved transfer.
+        VatssaTerminalQuery::create(['cid' => 1600007, 'reason' => 'transfer_in', 'decision' => 'approved', 'previous_division' => 'UK', 'opened_by' => $this->operator->id, 'opened_at' => '2026-11-10 12:00:00']);
+        // Leavers: one checked and gone to EUD, one waiting.
+        DB::table('vatssa_vatsim_members')->insert([
+            ['cid' => 1600005, 'rating' => 4, 'division' => 'EUD', 'in_org' => false, 'needs_lookup' => false],
+            ['cid' => 1600006, 'rating' => 2, 'division' => $owner, 'in_org' => false, 'needs_lookup' => true],
+        ]);
+
+        $diff = app(VatssaRosterChanges::class)->between($before, $after);
+
+        $this->assertEqualsCanonicalizing([1600007, 1600008], $diff['joined']->pluck('cid')->all());
+        $this->assertSame('UK', $diff['joined']->firstWhere('cid', 1600007)['transfer_from']);
+        $this->assertNull($diff['joined']->firstWhere('cid', 1600008)['transfer_from']);
+
+        $this->assertSame('EUD', $diff['left']->firstWhere('cid', 1600005)['went_to']);
+        $this->assertSame('Waiting for a VATSIM check', $diff['left']->firstWhere('cid', 1600006)['went_to']);
+
+        $ratings = $diff['ratings']->keyBy('cid');
+        $this->assertSame([true, false], [$ratings[1600001]['logged'], $ratings[1600001]['flagged']]);
+        $this->assertSame([false, true], [$ratings[1600002]['logged'], $ratings[1600002]['flagged']]);
+        $this->assertSame([false, false], [$ratings[1600003]['logged'], $ratings[1600003]['flagged']]);
+        $this->assertFalse($ratings->has(1600004));
+
+        $this->actingAs($this->operator)->get(route('vatssa.terminal.stats'))->assertOk()->assertSee('15/11/2026', false);
+        $this->actingAs($this->operator)->get(route('vatssa.terminal.stats.period', $after))->assertOk()->assertSee('Not in the log')->assertSee('Transfer from UK');
+        $this->actingAs($this->operator)->get(route('vatssa.terminal.stats.period', $before))->assertNotFound();
+    }
+
+    #[Test]
+    public function the_sidebar_shows_terminal_to_operators_and_query_user_to_staff(): void
+    {
+        $this->actingAs($this->operator)->get(route('vatssa.terminal.index'))->assertSee(route('vatssa.terminal.create'))
+            ->assertSee(route('vatssa.query-user'))->assertDontSee(route('vatssa.terminal.comments'));
+        $this->actingAs($this->admin)->get(route('vatssa.terminal.index'))->assertSee(route('vatssa.terminal.comments'));
+
+        $this->actingAs($this->withRole('mentor'))->get(route('vatssa.query-user'))->assertOk()
+            ->assertSee(route('vatssa.query-user'))->assertDontSee(route('vatssa.terminal.index') . '"', false);
+
+        $this->actingAs($this->withRole(null))->get('/dashboard')->assertOk()
+            ->assertDontSee(route('vatssa.query-user'))->assertDontSee(route('vatssa.terminal.index') . '"', false);
+    }
+
+    #[Test]
+    public function first_names_for_the_email_are_tidy(): void
+    {
+        $this->assertSame('Arno', VatssaTerminal::firstName('arno coetzee'));
+        $this->assertSame('there', VatssaTerminal::firstName(null));
+        $this->assertSame('there', VatssaTerminal::firstName('  '));
+    }
+}

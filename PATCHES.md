@@ -46,6 +46,11 @@ they carry risk.
 **Also (2026-11-19):** one VATSSA permission in the catalogue, `vatssa.groups.manage`
 (groups; admin holds it through `**`). Listed, so `AuthServiceProvider` makes it a gate.
 
+**Also (2026-12-11):** the role `terminal-operator` (global), its grant permission
+`roles.terminal-operator.manage` (admin only, through `**`), and three catalogue entries:
+`vatssa.terminal.view` and `vatssa.terminal.log` (Terminal Operator), and
+`vatssa.terminal.comments.manage` (admin). See the Terminal log entry below.
+
 **Why it diverges.** VATSSA runs its own roles (`admin`, `atc-training-manager`,
 `pipeline-coordinator`, `mentor`, `nav-editor`, `feedback-team`) in place of
 upstream's, with its own permission matrix. One upstream role is kept exactly as
@@ -417,6 +422,26 @@ a per-group cache lock; CIDs must be 800000 to 3000000 or a VATSIM sandbox accou
 `ActivityLogService`, `User::name`.
 **Detector:** `tests/Feature/VatssaGroupsTest.php`.
 
+### Terminal log: `app/Models/VatssaTerminal*.php` (3), `app/Models/VatssaRosterSnapshot.php`, `app/Services/VatssaTerminal.php`, `app/Services/VatssaRosterChanges.php`, `app/Services/VatssaVatsimPublic.php`, `app/Http/Controllers/VatssaTerminalController.php`, `app/Http/Controllers/VatssaTerminalStatsController.php`, `app/Http/Controllers/VatssaQueryUserController.php`, `app/Console/Commands/VatssaRosterSnapshot.php`, `app/Mail/VatssaTerminalOutcomeMail.php`, `resources/views/vatssa/terminal/*` (8), `resources/views/vatssa/query-user.blade.php`, `resources/views/vatssa/mail/terminal-outcome.blade.php`, `resources/views/vatssa/sidebar/terminal.blade.php`, `database/migrations/2026_12_11_100000_vatssa_create_terminal_log.php`, `tests/Feature/VatssaTerminalTest.php`
+
+The Terminal log at `/terminal` (2026-12-11) replaces the Terminal Management and
+Transfer In sheets. One row per VATSIM terminal profile opened, with the actions done
+while it was open. A transfer in is one decision: approve adds the division change; a
+request from outside EMEA is denied, referred to myVATSIM and marked opened in error.
+The outcome email goes to the address the request came from, which is never stored
+(templates `terminal_transfer_*` on the Email templates page; `config/vatssa.php`
+`terminal.*`). Only verdicts are kept. Preset comments (SSA-VT-001 on) are seeded by the
+migration and edited at `/terminal/comments`. Statistics: `vatssa:roster-snapshot` copies
+the nightly division list (`vatssa_vatsim_members`) on the 1st and 15th, no VATSIM call;
+joins, leaves (destination from the existing leaver checks) and rating changes between
+snapshots, with rating changes missing from the log flagged unless to or from INA/SUS.
+Query user at `/query-user`: public `GET /v2/members/{cid}`, any staff member, cached
+10 minutes, obeys `VatssaVatsimFacts::held()`.
+**Leans on:** the permission catalogue becoming gates, `x-sidebar.item`,
+`VatssaVatsimFacts` (division pull, `held`, `noteWait`), `VatssaMessageTemplates`,
+`VatsimRating`, the `training.apply` route.
+**Detector:** `tests/Feature/VatssaTerminalTest.php`.
+
 ### Discord sync: `app/Http/Controllers/VatssaDiscordSyncController.php`, `app/Http/Controllers/VatssaDiscordRuleController.php`, `app/Livewire/VatssaDiscord*.php`, `resources/views/livewire/vatssa-discord-*.blade.php`, `app/Services/VatssaDiscordRules.php`, `app/Services/VatssaDiscordRuleStore.php`, `app/Services/VatssaVatsimFacts.php`, `app/Console/Commands/VatssaDiscordSeedRules.php`, `resources/views/vatssa/discord/rules/`, `app/Console/Commands/VatssaDiscordDaily.php`, `app/Console/Commands/VatssaVatsimPull.php`, `app/Http/Middleware/VatssaDiscordBotToken.php`, `config/vatssa.php`, `routes/vatssa-api.php`, `resources/views/vatssa/user/discord-sync.blade.php`, `resources/views/vatssa/discord/members.blade.php`, the `2026_11_18` and `2026_11_21` Discord migrations
 
 All additions. Described in `docs-vatssa/discord-sync.md`. **CC never calls the bot.**
@@ -562,6 +587,10 @@ One condition: VATSSA's roster is global, so the check calls
 **Also (2026-11-22):** **Discord members** sits in the Users section and **Discord rules**
 in Administration. Each section's guard and active state include the new permission or route.
 **Detector:** `tests/Feature/VatssaDiscordRulesTest.php` (sidebar test).
+
+**Also (2026-12-11):** one line after the Groups include, `@include('vatssa.sidebar.terminal')`:
+the Terminal section for `vatssa.terminal.view` and the Query user link for any staff member.
+**Detector:** `tests/Feature/VatssaTerminalTest.php` (sidebar test).
 
 Two items in the Reports section render with no `@can` guard while every other
 item in that section has one: **Mentors** and **Feedback**. Their controllers

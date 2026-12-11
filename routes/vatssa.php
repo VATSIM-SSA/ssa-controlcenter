@@ -5,7 +5,10 @@ use App\Http\Controllers\VatssaDiscordSyncController;
 use App\Http\Controllers\VatssaGroupController;
 use App\Http\Controllers\VatssaNoShowController;
 use App\Http\Controllers\VatssaPauseController;
+use App\Http\Controllers\VatssaQueryUserController;
 use App\Http\Controllers\VatssaRequestController;
+use App\Http\Controllers\VatssaTerminalController;
+use App\Http\Controllers\VatssaTerminalStatsController;
 use App\Http\Controllers\VatssaTheoryAdminController;
 use App\Http\Controllers\VatssaTheoryController;
 use App\Http\Controllers\VatssaTheoryListController;
@@ -84,3 +87,17 @@ Route::prefix('groups')->whereNumber('group')->name('vatssa.groups.')->controlle
     Route::post('/{group}/managers/{manager}/remove', 'removeManager')->name('managers.remove');
     Route::post('/{group}/archive', 'archive')->name('archive');
 });
+
+// Terminal log: every VATSIM terminal profile opened (11 Dec 2026). Rights: vatssa.terminal.* in config/roles.php.
+Route::prefix('terminal')->name('vatssa.terminal.')->group(function () {
+    Route::get('/', [VatssaTerminalController::class, 'index'])->name('index');
+    Route::get('/log', [VatssaTerminalController::class, 'create'])->name('create');
+    Route::post('/log', [VatssaTerminalController::class, 'store'])->middleware('throttle:30,1')->name('store');
+    Route::get('/comments', [VatssaTerminalController::class, 'comments'])->name('comments');
+    Route::post('/comments', [VatssaTerminalController::class, 'saveComment'])->name('comments.save');
+    Route::get('/statistics', [VatssaTerminalStatsController::class, 'index'])->name('stats');
+    Route::get('/statistics/{snapshot}', [VatssaTerminalStatsController::class, 'period'])->whereNumber('snapshot')->name('stats.period');
+    Route::get('/{terminalQuery}', [VatssaTerminalController::class, 'show'])->whereNumber('terminalQuery')->name('show');
+});
+// Query user: a VATSIM ID's public record, live. Any staff member. Paced: VATSIM's limit is shared by the server.
+Route::get('/query-user', [VatssaQueryUserController::class, 'show'])->middleware('throttle:10,1')->name('vatssa.query-user');

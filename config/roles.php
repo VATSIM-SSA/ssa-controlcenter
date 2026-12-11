@@ -47,6 +47,13 @@ return [
             'description' => 'Event staff with organisation-wide booking management and bulk booking access',
             'scope' => 'global',
         ],
+        // VATSSA (11 Dec 2026): people with VATSIM terminal access. Not implied by admin's
+        // role, though admin holds every permission through '**'.
+        'terminal-operator' => [
+            'name' => 'Terminal Operator',
+            'description' => 'Has VATSIM terminal access and logs every terminal profile they open',
+            'scope' => 'global',
+        ],
     ],
 
     'permissions' => [
@@ -136,6 +143,7 @@ return [
         'roles.mentor.manage',
         'roles.feedback-team.manage',
         'roles.event-staff.manage',             // admin only, through '**'
+        'roles.terminal-operator.manage',       // admin only, through '**'
 
         // VATSSA: admin holds these through '**'.
         'vatssa.groups.manage',
@@ -144,6 +152,9 @@ return [
         'vatssa.discord.rules.manage',
         'vatssa.theory.exams.manage',           // Theory exams admin page (admin)
         'vatssa.templates.manage',              // Email templates and Reply-To (admin)
+        'vatssa.terminal.view',                 // Terminal log and roster statistics (Terminal Operator, admin)
+        'vatssa.terminal.log',                  // log a terminal profile opened (Terminal Operator, admin)
+        'vatssa.terminal.comments.manage',      // preset terminal comments (admin)
     ],
 
     'matrix' => [
@@ -220,6 +231,12 @@ return [
         'event-staff' => [
             'bookings.manage',
             'bookings.bypass-restrictions',
+        ],
+
+        // VATSSA (11 Dec 2026): the Terminal log. Logging an open is the opener's job.
+        'terminal-operator' => [
+            'vatssa.terminal.view',
+            'vatssa.terminal.log',
         ],
     ],
 ];

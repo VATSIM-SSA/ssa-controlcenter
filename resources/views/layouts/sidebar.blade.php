@@ -107,6 +107,7 @@
         @endif
 
         @include('vatssa.sidebar.groups') {{-- VATSSA --}}
+        @include('vatssa.sidebar.terminal') {{-- VATSSA --}}
 
         {{-- Nav Item - Pages Collapse Menu --}}
         @php

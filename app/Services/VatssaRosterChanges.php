@@ -1,0 +1,138 @@
+<?php
+
+namespace App\Services;
+
+use App\Helpers\VatsimRating;
+use App\Models\VatssaRosterSnapshot;
+use App\Models\VatssaTerminalAction;
+use App\Models\VatssaTerminalQuery;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
+
+/**
+ * VATSSA: the division list on the 1st and 15th, and what changed between two of them.
+ *
+ * A snapshot is read from the nightly division pull (vatssa_vatsim_members), so it costs no
+ * VATSIM call. Where a leaver went comes from the same table: CC already checks each member
+ * who drops off the list, a few a minute. A rating change with no Terminal log entry is
+ * flagged, except a move to or from Inactive or Suspended, which VATSIM makes itself.
+ */
+class VatssaRosterChanges
+{
+    /** How far before a period a logged rating change or approved transfer still counts. */
+    public const GRACE_DAYS = 14;
+
+    public function take(): VatssaRosterSnapshot
+    {
+        $pulledAt = VatssaDiscordState::get('vatsim_pull_at');
+        if (! $pulledAt || Carbon::parse($pulledAt)->lt(now()->subHours(26))) {
+            throw new RuntimeException('The nightly division pull is not from the last day, so no snapshot was taken.');
+        }
+
+        $members = DB::table('vatssa_vatsim_members')->where('in_org', true)->whereNotNull('rating')->get(['cid', 'rating']);
+        if ($members->isEmpty()) {
+            throw new RuntimeException('The division list is empty, so no snapshot was taken.');
+        }
+
+        return DB::transaction(function () use ($members, $pulledAt) {
+            $snapshot = VatssaRosterSnapshot::create(['taken_at' => now(), 'pulled_at' => Carbon::parse($pulledAt), 'member_count' => $members->count()]);
+            foreach ($members->chunk(500) as $chunk) {
+                DB::table('vatssa_roster_snapshot_members')->insert($chunk->map(fn ($m) => [
+                    'snapshot_id' => $snapshot->id, 'cid' => (int) $m->cid, 'rating' => (int) $m->rating,
+                ])->values()->all());
+            }
+
+            return $snapshot;
+        });
+    }
+
+    public function previous(VatssaRosterSnapshot $snapshot): ?VatssaRosterSnapshot
+    {
+        return VatssaRosterSnapshot::where('taken_at', '<', $snapshot->taken_at)->orderByDesc('taken_at')->first();
+    }
+
+    /**
+     * @return array{
+     *     joined: Collection<int, array{cid: int, rating: string, transfer_from: string|null}>,
+     *     left: Collection<int, array{cid: int, rating: string, went_to: string}>,
+     *     ratings: Collection<int, array{cid: int, from: string, to: string, logged: bool, flagged: bool}>
+     * }
+     */
+    public function between(VatssaRosterSnapshot $before, VatssaRosterSnapshot $after): array
+    {
+        $old = $this->members($before);
+        $new = $this->members($after);
+        $since = $before->taken_at->copy()->subDays(self::GRACE_DAYS);
+        $owner = (string) config('app.owner_code');
+
+        $joinedCids = $new->keys()->diff($old->keys())->values();
+        $transfers = $this->inChunks($joinedCids, fn ($chunk) => VatssaTerminalQuery::whereIn('cid', $chunk)->where('reason', 'transfer_in')
+            ->where('decision', 'approved')->whereBetween('opened_at', [$since, $after->taken_at])->get(['cid', 'previous_division']))
+            ->keyBy('cid');
+        $joined = $joinedCids->map(fn ($cid) => [
+            'cid' => (int) $cid, 'rating' => $this->ratingName($new[$cid]), 'transfer_from' => ($from = $transfers->get($cid)?->previous_division) === null ? null : (string) $from,
+        ])->values();
+
+        $leftCids = $old->keys()->diff($new->keys())->values();
+        $facts = $this->inChunks($leftCids, fn ($chunk) => DB::table('vatssa_vatsim_members')->whereIn('cid', $chunk)->get(['cid', 'division', 'needs_lookup', 'in_org']))->keyBy('cid');
+        $left = $leftCids->map(function ($cid) use ($old, $facts, $owner) {
+            $fact = $facts->get($cid);
+            $wentTo = match (true) {
+                $fact === null => 'Unknown',
+                (bool) $fact->needs_lookup => 'Waiting for a VATSIM check',
+                $fact->division === null => 'No longer on VATSIM',
+                $fact->division === $owner => (bool) $fact->in_org ? 'Back in SSA' : 'Still SSA by VATSIM, not on the list',
+                default => (string) $fact->division,
+            };
+
+            return ['cid' => (int) $cid, 'rating' => $this->ratingName($old[$cid]), 'went_to' => $wentTo];
+        })->values();
+
+        $changed = $new->filter(fn ($rating, $cid) => $old->has($cid) && $old[$cid] !== $rating);
+        $logged = $this->inChunks($changed->keys(), fn ($chunk) => VatssaTerminalAction::query()->where('type', 'rating_change')
+            ->whereHas('terminalQuery', fn ($q) => $q->whereIn('cid', $chunk)->whereBetween('opened_at', [$since, $after->taken_at]))
+            ->with('terminalQuery:id,cid')->get())
+            ->map(fn ($action) => $action->terminalQuery->cid . ':' . $action->to_value)->flip();
+        $quiet = [VatsimRating::INA->value, VatsimRating::SUS->value];
+        $ratings = $changed->map(function ($rating, $cid) use ($old, $logged, $quiet) {
+            $isLogged = $logged->has($cid . ':' . $this->ratingName($rating));
+            $vatsimOwn = in_array($rating, $quiet, true) || in_array($old[$cid], $quiet, true);
+
+            return [
+                'cid' => (int) $cid, 'from' => $this->ratingName($old[$cid]), 'to' => $this->ratingName($rating),
+                'logged' => $isLogged, 'flagged' => ! $isLogged && ! $vatsimOwn,
+            ];
+        })->values();
+
+        return ['joined' => $joined, 'left' => $left, 'ratings' => $ratings];
+    }
+
+    /**
+     * @return Collection<int, int> cid => rating
+     */
+    private function members(VatssaRosterSnapshot $snapshot): Collection
+    {
+        return DB::table('vatssa_roster_snapshot_members')->where('snapshot_id', $snapshot->id)->pluck('rating', 'cid')
+            ->mapWithKeys(fn ($rating, $cid) => [(int) $cid => (int) $rating]);
+    }
+
+    /**
+     * @param  Collection<int, mixed>  $ids
+     */
+    private function inChunks(Collection $ids, callable $fetch): Collection
+    {
+        $out = collect();
+        foreach ($ids->chunk(500) as $chunk) {
+            $out = $out->merge($fetch($chunk->values()->all()));
+        }
+
+        return $out;
+    }
+
+    private function ratingName(int $rating): string
+    {
+        return VatsimRating::tryFrom($rating)?->name ?? (string) $rating;
+    }
+}
