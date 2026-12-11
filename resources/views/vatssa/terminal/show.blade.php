@@ -4,86 +4,96 @@
 
 @use('App\Services\VatssaTerminal')
 
+@section('header')
+@include('vatssa.terminal._style')
+@endsection
+
 @section('content')
 <div class="row">
-    <div class="col-xl-7 col-lg-12">
-        <div class="card shadow mb-4">
-            <div class="card-header bg-primary py-3 d-flex justify-content-between align-items-center">
-                <h6 class="m-0 fw-bold text-white">{{ $query->cid }} {{ $query->member_name }}</h6>
-                <a class="btn btn-light btn-sm" href="{{ route('vatssa.query-user', ['cid' => $query->cid]) }}">Query user</a>
-            </div>
-            <div class="card-body">
-                <dl class="row mb-0">
-                    <dt class="col-sm-4">Opened</dt>
-                    <dd class="col-sm-8">{{ $query->opened_at->toEuropeanDateTime() }} by {{ $query->opener?->name ?? $query->opened_by }} ({{ $query->opened_by }})</dd>
-                    <dt class="col-sm-4">Reason</dt>
-                    <dd class="col-sm-8">@include('vatssa.terminal._reason')</dd>
-                    @if($query->reason === 'transfer_in')
-                        <dt class="col-sm-4">Coming from</dt>
-                        <dd class="col-sm-8">{{ collect([$query->previous_region, $query->previous_division, $query->previous_subdivision])->filter()->implode(' / ') ?: 'Not recorded' }}</dd>
-                        @if($query->decision === 'denied')
-                            <dt class="col-sm-4">Why denied</dt>
-                            <dd class="col-sm-8">{{ VatssaTerminal::DENY_REASONS[$query->deny_reason] ?? 'Not recorded' }}@if($query->deny_other): {{ $query->deny_other }}@endif</dd>
+    <div class="col-xl-8 col-lg-12">
+        <div class="card shadow mb-4 tl-form">
+            <div class="card-body py-1 px-4">
+                <div class="tl-row">
+                    <span class="tl-label">VATSIM ID</span>
+                    <div class="pt-1 d-flex flex-wrap gap-3 align-items-baseline">
+                        <span class="fw-bold">{{ $query->cid }}</span>
+                        @if($query->member_name)<span class="text-secondary">{{ $query->member_name }}</span>@endif
+                        <a class="small" href="{{ route('vatssa.query-user', ['cid' => $query->cid]) }}">Query user</a>
+                    </div>
+                </div>
+                <div class="tl-row">
+                    <span class="tl-label">Opened</span>
+                    <p class="pt-1">{{ $query->opened_at->toEuropeanDateTime() }} by {{ $query->opener?->name ?? $query->opened_by }} <span class="text-secondary">{{ $query->opened_by }}</span>
+                        @if($query->opened_in_error)<span class="badge bg-secondary ms-1">Opened in error</span>@endif
+                        @if($query->source === 'import')<span class="text-secondary small ms-1">from the old sheets</span>@endif
+                    </p>
+                </div>
+                <div class="tl-row">
+                    <span class="tl-label">Reason</span>
+                    <div class="pt-1">
+                        {{ VatssaTerminal::REASONS[$query->reason] ?? $query->reason }}@if($query->reason === 'other' && $query->reason_other): {{ $query->reason_other }}@endif
+                        @if($label = VatssaTerminal::decisionLabel($query))
+                            <span class="badge {{ in_array($query->decision, ['approved', 'accepted'], true) ? 'bg-success' : 'bg-danger' }} ms-1">{{ $label }}</span>
                         @endif
-                        <dt class="col-sm-4">Outcome email</dt>
-                        <dd class="col-sm-8">{{ $query->email_sent_at ? 'Sent ' . $query->email_sent_at->toEuropeanDateTime() : 'Not sent from CC' }}</dd>
-                    @endif
-                    @if($query->notes)
-                        <dt class="col-sm-4">Notes</dt>
-                        <dd class="col-sm-8" style="white-space: pre-line">{{ $query->notes }}</dd>
-                    @endif
-                    @if($query->source === 'import')
-                        <dt class="col-sm-4">Source</dt>
-                        <dd class="col-sm-8">Imported from the old sheets</dd>
-                    @endif
-                </dl>
-            </div>
-        </div>
-
-        <div class="card shadow mb-4">
-            <div class="card-header bg-primary py-3"><h6 class="m-0 fw-bold text-white">What was done in the terminal</h6></div>
-            <div class="card-body {{ $query->actions->isEmpty() ? '' : 'p-0' }}">
-                @if($query->actions->isEmpty())
-                    <p class="mb-0">Nothing: the profile was only looked at.</p>
-                @else
-                    <table class="table table-sm table-leftpadded mb-0">
-                        <tbody>
-                        @foreach($query->actions as $action)
+                        @if($query->reason === 'transfer_in')
+                            <dl class="row small mt-2 mb-0">
+                                <dt class="col-sm-3 fw-normal text-secondary">Coming from</dt>
+                                <dd class="col-sm-9">{{ collect([$query->previous_region, $query->previous_division, $query->previous_subdivision])->filter()->implode(' / ') ?: 'Not recorded' }}</dd>
+                                @if($query->decision === 'denied')
+                                    <dt class="col-sm-3 fw-normal text-secondary">Why denied</dt>
+                                    <dd class="col-sm-9">{{ VatssaTerminal::DENY_REASONS[$query->deny_reason] ?? 'Not recorded' }}@if($query->deny_other): {{ $query->deny_other }}@endif</dd>
+                                @endif
+                                <dt class="col-sm-3 fw-normal text-secondary">Outcome email</dt>
+                                <dd class="col-sm-9">{{ $query->email_sent_at ? 'Sent ' . $query->email_sent_at->toEuropeanDateTime() : 'Not sent from CC' }}</dd>
+                            </dl>
+                        @endif
+                    </div>
+                </div>
+                <div class="tl-row">
+                    <span class="tl-label">Done in the terminal</span>
+                    <div class="pt-1">
+                        @forelse($query->actions as $action)
                             @php($spec = VatssaTerminal::ACTIONS[$action->type] ?? ['label' => $action->type, 'used' => true])
-                            <tr>
-                                <td class="fw-bold text-nowrap">{{ $spec['label'] }}@unless($spec['used'])<br><span class="badge bg-warning text-dark">Not normally used</span>@endunless</td>
-                                <td>
-                                    @if($action->comment_code)<div><strong>{{ $action->comment_code }}</strong> {{ $action->comment?->text }}</div>@endif
-                                    @if($action->from_value || $action->to_value)<div>{{ $action->from_value }} → {{ $action->to_value }}@if($action->fast_track) <span class="badge bg-info text-dark">Fast track</span>@endif</div>@endif
-                                    @if($action->requested_by)<div class="text-muted">Requested by {{ $requesters->get($action->requested_by)?->name }} ({{ $action->requested_by }})</div>@endif
-                                    @if($action->note)<div class="text-muted">{{ $action->note }}</div>@endif
-                                </td>
-                            </tr>
-                        @endforeach
-                        </tbody>
-                    </table>
+                            <div class="tl-action">
+                                <span class="fw-semibold">{{ $spec['label'] }}</span>
+                                @if($action->from_value || $action->to_value) {{ $action->from_value }} → {{ $action->to_value }}@endif
+                                @if($action->fast_track)<span class="text-secondary"> · fast track</span>@endif
+                                @unless($spec['used'])<span class="text-secondary small"> · not normally used</span>@endunless
+                                @if($action->comment_code)<div class="tl-comment-text">{{ $action->comment_code }}: {{ $action->comment?->text }}</div>@endif
+                                @if($action->requested_by)<div class="tl-comment-text">Requested by {{ $requesters->get($action->requested_by)?->name }} {{ $action->requested_by }}</div>@endif
+                                @if($action->note)<div class="tl-comment-text">{{ $action->note }}</div>@endif
+                            </div>
+                        @empty
+                            <p class="text-secondary">Nothing. The profile was only looked at.</p>
+                        @endforelse
+                    </div>
+                </div>
+                @if($query->notes)
+                    <div class="tl-row">
+                        <span class="tl-label">Notes</span>
+                        <p class="pt-1" style="white-space: pre-line">{{ $query->notes }}</p>
+                    </div>
                 @endif
             </div>
         </div>
     </div>
 
-    <div class="col-xl-5 col-lg-12">
-        <div class="card shadow mb-4">
-            <div class="card-header bg-primary py-3"><h6 class="m-0 fw-bold text-white">Other times {{ $query->cid }} was opened</h6></div>
-            <div class="card-body {{ $history->isEmpty() ? '' : 'p-0' }}">
-                @if($history->isEmpty())
-                    <p class="mb-0">None.</p>
-                @else
-                    <table class="table table-sm table-hover table-leftpadded mb-0">
-                        <tbody>
-                        @foreach($history as $query)
-                            <tr><td class="text-nowrap"><a href="{{ route('vatssa.terminal.show', $query) }}">{{ $query->opened_at->toEuropeanDate() }}</a></td><td>@include('vatssa.terminal._reason')</td></tr>
-                        @endforeach
-                        </tbody>
-                    </table>
-                @endif
-            </div>
-        </div>
+    <div class="col-xl-4 col-lg-12">
+        <h6 class="fw-bold mb-2">Other times {{ $query->cid }} was opened</h6>
+        @if($history->isEmpty())
+            <p class="text-secondary">None.</p>
+        @else
+            <table class="table table-sm table-hover mb-4">
+                <tbody>
+                @foreach($history as $other)
+                    <tr><td class="text-nowrap"><a href="{{ route('vatssa.terminal.show', $other) }}">{{ $other->opened_at->toEuropeanDate() }}</a></td><td>@include('vatssa.terminal._reason', ['query' => $other])</td></tr>
+                @endforeach
+                </tbody>
+            </table>
+        @endif
+        @can('vatssa.terminal.log')
+            <a class="btn btn-outline-primary btn-sm" href="{{ route('vatssa.terminal.create', ['cid' => $query->cid]) }}">Log another opening</a>
+        @endcan
     </div>
 </div>
 @endsection

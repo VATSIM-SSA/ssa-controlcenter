@@ -17,7 +17,7 @@ class VatssaTerminalOutcomeMail extends Mailable
     /**
      * @param  array<int, string>  $textLines
      */
-    public function __construct(public string $mailSubject, public string $firstName, public array $textLines) {}
+    public function __construct(public string $mailSubject, public ?string $firstName, public array $textLines) {}
 
     public function build(): self
     {

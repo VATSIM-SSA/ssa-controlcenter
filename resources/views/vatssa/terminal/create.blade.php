@@ -6,80 +6,94 @@
 @php
     $oldReason = old('reason', $reason);
     $oldActions = old('actions', ['comment' => ['on' => '1']]);
+    $usedActions = array_filter(VatssaTerminal::ACTIONS, fn ($spec) => $spec['used']);
+    $rareActions = array_filter(VatssaTerminal::ACTIONS, fn ($spec) => ! $spec['used']);
+    $rareOpen = collect($rareActions)->keys()->contains(fn ($type) => ($oldActions[$type]['on'] ?? '') === '1');
 @endphp
 
+@section('header')
+@include('vatssa.terminal._style')
+@endsection
+
 @section('content')
-<form method="post" action="{{ route('vatssa.terminal.store') }}" id="terminalForm" novalidate>@csrf
-<div class="row">
-    <div class="col-xl-7 col-lg-12">
-        <div class="card shadow mb-4">
-            <div class="card-header bg-primary py-3"><h6 class="m-0 fw-bold text-white">Profile opened</h6></div>
-            <div class="card-body">
-                @if($errors->any())
-                    <div class="alert alert-danger">Check the fields marked below.</div>
-                @endif
-                <div class="row g-3 mb-3">
-                    <div class="col-sm-4">
-                        <label for="cid" class="form-label fw-bold">VATSIM ID</label>
-                        <input id="cid" name="cid" inputmode="numeric" class="form-control @error('cid') is-invalid @enderror" value="{{ old('cid', $cid) }}" required autofocus>
-                        @error('cid')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                    </div>
-                    <div class="col-sm-8">
-                        <label for="member_name" class="form-label fw-bold">Name</label>
-                        <input id="member_name" name="member_name" class="form-control" value="{{ old('member_name', $memberName) }}" maxlength="120" placeholder="As shown in the terminal">
-                    </div>
-                </div>
+<form method="post" action="{{ route('vatssa.terminal.store') }}" id="terminalForm" class="tl-form" novalidate>@csrf
+<div class="card shadow mb-4">
+    <div class="card-body py-1 px-4">
+        @if($errors->any())
+            <div class="alert alert-danger mt-3 mb-1">Check the fields marked below.</div>
+        @endif
 
-                <div class="mb-3">
-                    <span class="form-label fw-bold d-block">Reason</span>
+        <div class="tl-row">
+            <label for="cid" class="tl-label">VATSIM ID</label>
+            <div class="d-flex flex-wrap gap-3 align-items-start">
+                <div style="width: 11rem">
+                    <input id="cid" name="cid" inputmode="numeric" class="form-control @error('cid') is-invalid @enderror" value="{{ old('cid', $cid) }}" required autofocus>
+                    @error('cid')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                </div>
+                @if($memberName)<span class="pt-2 text-secondary">{{ $memberName }}</span>@endif
+            </div>
+        </div>
+
+        <div class="tl-row">
+            <label for="opened_at" class="tl-label">Opened (UTC)</label>
+            <div class="d-flex flex-wrap gap-4 align-items-center">
+                <div>
+                    <input id="opened_at" name="opened_at" type="datetime-local" class="form-control @error('opened_at') is-invalid @enderror" style="width: 15rem"
+                           value="{{ old('opened_at', now()->format('Y-m-d\TH:i')) }}" max="{{ now()->addMinute()->format('Y-m-d\TH:i') }}" required>
+                    @error('opened_at')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                </div>
+                <div class="form-check mb-0">
+                    <input type="hidden" name="opened_in_error" value="0">
+                    <input class="form-check-input" type="checkbox" name="opened_in_error" value="1" id="opened_in_error" @checked(old('opened_in_error') === '1')>
+                    <label class="form-check-label" for="opened_in_error">Opened in error</label>
+                </div>
+            </div>
+        </div>
+
+        <div class="tl-row">
+            <span class="tl-label">Reason</span>
+            <div>
+                <div class="btn-group flex-wrap" role="group" aria-label="Reason">
                     @foreach(VatssaTerminal::REASONS as $key => $label)
-                        <div class="form-check form-check-inline">
-                            <input class="form-check-input" type="radio" name="reason" id="reason_{{ $key }}" value="{{ $key }}" @checked($oldReason === $key) data-reason>
-                            <label class="form-check-label" for="reason_{{ $key }}">{{ $label }}</label>
-                        </div>
+                        <input type="radio" class="btn-check" name="reason" id="reason_{{ $key }}" value="{{ $key }}" autocomplete="off" @checked($oldReason === $key) data-reason>
+                        <label class="btn btn-outline-primary" for="reason_{{ $key }}">{{ $label }}</label>
                     @endforeach
-                    @error('reason')<div class="text-danger small">{{ $message }}</div>@enderror
                 </div>
+                @error('reason')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
 
-                <div class="mb-3" data-show-reason="other">
-                    <label for="reason_other" class="form-label fw-bold">Why was it opened?</label>
+                <div class="tl-sub" data-show-reason="other" style="max-width: 36rem">
+                    <label for="reason_other" class="form-label">Why was it opened?</label>
                     <input id="reason_other" name="reason_other" class="form-control @error('reason_other') is-invalid @enderror" value="{{ old('reason_other') }}" maxlength="255">
                     @error('reason_other')<div class="invalid-feedback">{{ $message }}</div>@enderror
                 </div>
 
                 {{-- Transfer in --}}
-                <div data-show-reason="transfer_in" class="border rounded p-3 mb-3 bg-light">
-                    <div class="row g-3 mb-2">
-                        <div class="col-sm-4">
-                            <label for="previous_region" class="form-label fw-bold">Previous region</label>
-                            <input id="previous_region" name="previous_region" class="form-control text-uppercase @error('previous_region') is-invalid @enderror" value="{{ old('previous_region', 'EMEA') }}" maxlength="8">
-                            @error('previous_region')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                <div data-show-reason="transfer_in">
+                    <div class="tl-sub">
+                        <span class="form-label d-block">Coming from</span>
+                        <div class="d-flex flex-wrap gap-2">
+                            <input id="previous_region" name="previous_region" aria-label="Previous region" class="form-control text-uppercase @error('previous_region') is-invalid @enderror" style="width: 7rem" value="{{ old('previous_region', 'EMEA') }}" maxlength="8" placeholder="Region">
+                            <input id="previous_division" name="previous_division" aria-label="Previous division" class="form-control text-uppercase @error('previous_division') is-invalid @enderror" style="width: 7rem" value="{{ old('previous_division') }}" maxlength="10" placeholder="Division">
+                            <input id="previous_subdivision" name="previous_subdivision" aria-label="Previous subdivision" class="form-control text-uppercase" style="width: 9rem" value="{{ old('previous_subdivision') }}" maxlength="10" placeholder="Subdivision">
                         </div>
-                        <div class="col-sm-4">
-                            <label for="previous_division" class="form-label fw-bold">Previous division</label>
-                            <input id="previous_division" name="previous_division" class="form-control text-uppercase @error('previous_division') is-invalid @enderror" value="{{ old('previous_division') }}" maxlength="10" placeholder="EUD">
-                            @error('previous_division')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                        </div>
-                        <div class="col-sm-4">
-                            <label for="previous_subdivision" class="form-label fw-bold">Previous subdivision</label>
-                            <input id="previous_subdivision" name="previous_subdivision" class="form-control text-uppercase" value="{{ old('previous_subdivision') }}" maxlength="10" placeholder="Optional">
-                        </div>
+                        @error('previous_division')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
+                        @error('previous_region')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
                     </div>
-                    <div class="alert alert-warning py-2 mb-2" id="notEmea" hidden>
-                        Not from EMEA: this is denied and referred to myVATSIM, and the open is marked as opened in error.
-                    </div>
-                    <div id="transferDecision">
-                        <span class="form-label fw-bold d-block">Decision</span>
-                        @foreach(VatssaTerminal::DECISIONS['transfer_in'] as $key => $label)
-                            <div class="form-check form-check-inline">
-                                <input class="form-check-input" type="radio" name="decision" id="td_{{ $key }}" value="{{ $key }}" @checked(old('reason') === 'transfer_in' && old('decision') === $key) data-decision>
-                                <label class="form-check-label" for="td_{{ $key }}">{{ $label }}</label>
-                            </div>
-                        @endforeach
-                        <div class="form-text">Approve means the email matches and the disciplinary history is acceptable, and you have done the transfer.</div>
+                    <p class="text-warning mt-2 mb-0" id="notEmea" hidden>Not from EMEA. This is denied, referred to myVATSIM, and marked opened in error.</p>
+
+                    <div class="tl-sub" id="transferDecision">
+                        <span class="form-label d-block">Decision</span>
+                        <div class="btn-group" role="group" aria-label="Decision">
+                            <input type="radio" class="btn-check" name="decision" id="td_approved" value="approved" autocomplete="off" @checked(old('reason') === 'transfer_in' && old('decision') === 'approved') data-decision>
+                            <label class="btn btn-outline-success" for="td_approved">Approve</label>
+                            <input type="radio" class="btn-check" name="decision" id="td_denied" value="denied" autocomplete="off" @checked(old('reason') === 'transfer_in' && old('decision') === 'denied') data-decision>
+                            <label class="btn btn-outline-danger" for="td_denied">Deny</label>
+                        </div>
+                        <div class="form-text">Approve means the email matches, the disciplinary history is acceptable, and you have done the transfer.</div>
                         @if(old('reason') === 'transfer_in')@error('decision')<div class="text-danger small">{{ $message }}</div>@enderror @endif
-                        <div class="mt-2" id="denyBox">
-                            <label for="deny_reason" class="form-label fw-bold">Why denied?</label>
+
+                        <div class="tl-sub" id="denyBox" style="max-width: 36rem">
+                            <label for="deny_reason" class="form-label">Why denied?</label>
                             <select id="deny_reason" name="deny_reason" class="form-select @error('deny_reason') is-invalid @enderror">
                                 <option value="">Choose</option>
                                 @foreach(VatssaTerminal::DENY_REASONS as $key => $label)
@@ -87,136 +101,120 @@
                                 @endforeach
                             </select>
                             @error('deny_reason')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                            <div class="mt-2" id="denyOther">
-                                <label for="deny_other" class="form-label fw-bold">Reason, for the email</label>
-                                <textarea id="deny_other" name="deny_other" rows="2" class="form-control @error('deny_other') is-invalid @enderror" maxlength="500">{{ old('deny_other') }}</textarea>
-                                @error('deny_other')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                            </div>
+                            <textarea id="deny_other" name="deny_other" rows="2" class="form-control mt-2 @error('deny_other') is-invalid @enderror" maxlength="500" placeholder="The reason, as the member will read it in the email">{{ old('deny_other') }}</textarea>
+                            @error('deny_other')<div class="invalid-feedback">{{ $message }}</div>@enderror
                         </div>
                     </div>
-                    <hr>
-                    <div class="form-check">
-                        <input type="hidden" name="send_email" value="0">
-                        <input class="form-check-input" type="checkbox" name="send_email" value="1" id="send_email" @checked(old('send_email', '1') === '1')>
-                        <label class="form-check-label fw-bold" for="send_email">Send the outcome email</label>
-                    </div>
-                    <div class="mt-2" id="emailBox">
-                        <label for="email" class="form-label">Address the request came from</label>
-                        <input id="email" name="email" type="email" class="form-control @error('email') is-invalid @enderror" value="{{ old('email') }}" maxlength="255">
-                        <div class="form-text">Used to send the email, then dropped. CC does not store it.</div>
-                        @error('email')<div class="invalid-feedback">{{ $message }}</div>@enderror
+
+                    <div class="tl-sub" style="max-width: 36rem">
+                        <div class="form-check">
+                            <input type="hidden" name="send_email" value="0">
+                            <input class="form-check-input" type="checkbox" name="send_email" value="1" id="send_email" @checked(old('send_email', '1') === '1')>
+                            <label class="form-check-label" for="send_email">Email the member the outcome</label>
+                        </div>
+                        <div id="emailBox" class="mt-2">
+                            <input id="email" name="email" type="email" aria-label="Address the request came from" class="form-control @error('email') is-invalid @enderror" value="{{ old('email') }}" maxlength="255" placeholder="Address the request came from">
+                            @error('email')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            <div class="form-text">Used to send the email, then dropped.</div>
+                        </div>
                     </div>
                 </div>
 
                 {{-- Visiting check --}}
-                <div data-show-reason="visiting" class="border rounded p-3 mb-3 bg-light">
-                    <span class="form-label fw-bold d-block">Visiting request</span>
-                    @foreach(VatssaTerminal::DECISIONS['visiting'] as $key => $label)
-                        <div class="form-check form-check-inline">
-                            <input class="form-check-input" type="radio" name="decision" id="vd_{{ $key }}" value="{{ $key }}" @checked(old('reason') === 'visiting' && old('decision') === $key) data-decision>
-                            <label class="form-check-label" for="vd_{{ $key }}">{{ $label }}</label>
-                        </div>
-                    @endforeach
+                <div class="tl-sub" data-show-reason="visiting">
+                    <span class="form-label d-block">Visiting request</span>
+                    <div class="btn-group" role="group" aria-label="Visiting request">
+                        <input type="radio" class="btn-check" name="decision" id="vd_accepted" value="accepted" autocomplete="off" @checked(old('reason') === 'visiting' && old('decision') === 'accepted') data-decision>
+                        <label class="btn btn-outline-success" for="vd_accepted">Accepted</label>
+                        <input type="radio" class="btn-check" name="decision" id="vd_not_accepted" value="not_accepted" autocomplete="off" @checked(old('reason') === 'visiting' && old('decision') === 'not_accepted') data-decision>
+                        <label class="btn btn-outline-danger" for="vd_not_accepted">Not accepted</label>
+                    </div>
                     <div class="form-text">Not accepted means disciplinary history rules it out.</div>
                     @if(old('reason') === 'visiting')@error('decision')<div class="text-danger small">{{ $message }}</div>@enderror @endif
                 </div>
-
-                <div class="row g-3">
-                    <div class="col-sm-6">
-                        <label for="opened_at" class="form-label fw-bold">Opened at</label>
-                        <input id="opened_at" name="opened_at" type="datetime-local" class="form-control @error('opened_at') is-invalid @enderror" value="{{ old('opened_at') }}" max="{{ now()->format('Y-m-d\TH:i') }}">
-                        <div class="form-text">Leave empty for now.</div>
-                        @error('opened_at')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                    </div>
-                    <div class="col-sm-6 d-flex align-items-center">
-                        <div class="form-check mt-3">
-                            <input type="hidden" name="opened_in_error" value="0">
-                            <input class="form-check-input" type="checkbox" name="opened_in_error" value="1" id="opened_in_error" @checked(old('opened_in_error') === '1')>
-                            <label class="form-check-label" for="opened_in_error">Opened in error</label>
-                        </div>
-                    </div>
-                </div>
-                <div class="mt-3">
-                    <label for="notes" class="form-label fw-bold">Notes</label>
-                    <textarea id="notes" name="notes" rows="2" class="form-control" maxlength="5000">{{ old('notes') }}</textarea>
-                </div>
             </div>
         </div>
-    </div>
 
-    <div class="col-xl-5 col-lg-12">
-        <div class="card shadow mb-4">
-            <div class="card-header bg-primary py-3"><h6 class="m-0 fw-bold text-white">What you did in the terminal</h6></div>
-            <div class="card-body">
-                <p class="small text-muted">Tick everything you did while the profile was open. Leave all unticked if you only looked.</p>
-                @foreach(VatssaTerminal::ACTIONS as $type => $spec)
-                    @php($row = $oldActions[$type] ?? [])
-                    @if(! $spec['used'] && ! ($notUsedShown ?? false))
-                        @php($notUsedShown = true)
-                        <div class="small text-muted text-uppercase fw-bold mt-3 mb-1">Not normally used</div>
-                    @endif
-                    <div class="border rounded p-2 mb-2 {{ $spec['used'] ? '' : 'bg-light opacity-75' }}" data-action>
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" name="actions[{{ $type }}][on]" value="1" id="a_{{ $type }}" @checked(($row['on'] ?? '') === '1') data-action-toggle>
-                            <label class="form-check-label {{ $spec['used'] ? 'fw-bold' : '' }}" for="a_{{ $type }}">{{ $spec['label'] }}</label>
-                        </div>
-                        <div class="ms-4 mt-2" data-action-fields>
-                            @if(in_array('comment_code', $spec['fields'], true))
-                                <select name="actions[{{ $type }}][comment_code]" class="form-select form-select-sm @error("actions.$type.comment_code") is-invalid @enderror" data-comment-select>
-                                    <option value="">Which preset comment?</option>
-                                    @foreach($comments as $comment)
-                                        <option value="{{ $comment->code }}" data-text="{{ $comment->text }}" @selected(($row['comment_code'] ?? '') === $comment->code)>{{ $comment->code }} · {{ $comment->label }}</option>
-                                    @endforeach
-                                </select>
-                                @error("actions.$type.comment_code")<div class="invalid-feedback">{{ $message }}</div>@enderror
-                                <div class="input-group input-group-sm mt-1" data-comment-copy hidden>
-                                    <input class="form-control" readonly data-comment-text>
-                                    <button type="button" class="btn btn-outline-secondary" data-copy>Copy</button>
-                                </div>
-                            @endif
-                            @if(in_array('from', $spec['fields'], true))
-                                <div class="row g-2">
-                                    @foreach(['from' => 'From', 'to' => 'To'] as $field => $fieldLabel)
-                                        <div class="col-6">
+        <div class="tl-row">
+            <span class="tl-label">Done in the terminal</span>
+            <div>
+                @foreach([$usedActions, $rareActions] as $group)
+                    @if($loop->last)<details class="tl-rare" @if($rareOpen) open @endif><summary>More actions</summary><div class="mt-2">@endif
+                    @foreach($group as $type => $spec)
+                        @php($row = $oldActions[$type] ?? [])
+                        <div class="tl-action" data-action>
+                            <div class="form-check mb-0">
+                                <input class="form-check-input" type="checkbox" name="actions[{{ $type }}][on]" value="1" id="a_{{ $type }}" @checked(($row['on'] ?? '') === '1') data-action-toggle>
+                                <label class="form-check-label" for="a_{{ $type }}">{{ $spec['label'] }}</label>
+                            </div>
+                            <div class="tl-action-fields" data-action-fields>
+                                @if(in_array('comment_code', $spec['fields'], true))
+                                    <select name="actions[{{ $type }}][comment_code]" aria-label="Preset comment" class="form-select form-select-sm @error("actions.$type.comment_code") is-invalid @enderror" data-comment-select>
+                                        <option value="">Which preset comment?</option>
+                                        @foreach($comments as $comment)
+                                            <option value="{{ $comment->code }}" data-text="{{ $comment->text }}" @selected(($row['comment_code'] ?? '') === $comment->code)>{{ $comment->code }} · {{ $comment->label }}</option>
+                                        @endforeach
+                                    </select>
+                                    @error("actions.$type.comment_code")<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                    <div data-comment-copy hidden>
+                                        <div class="d-flex gap-2 align-items-start mt-2">
+                                            <span class="tl-comment-text flex-grow-1" data-comment-text></span>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" data-copy>Copy</button>
+                                        </div>
+                                    </div>
+                                @endif
+                                @if(in_array('from', $spec['fields'], true))
+                                    <div class="d-flex gap-2 align-items-center">
+                                        @foreach(['from' => 'From', 'to' => 'To'] as $field => $fieldLabel)
+                                            @if(! $loop->first)<span class="text-secondary">→</span>@endif
                                             @if($type === 'rating_change')
-                                                <select name="actions[{{ $type }}][{{ $field }}]" class="form-select form-select-sm @error("actions.$type.to") is-invalid @enderror" aria-label="{{ $fieldLabel }}">
+                                                <select name="actions[{{ $type }}][{{ $field }}]" class="form-select form-select-sm @error("actions.$type.to") is-invalid @enderror" style="width: 7rem" aria-label="{{ $fieldLabel }}">
                                                     <option value="">{{ $fieldLabel }}</option>
                                                     @foreach($ratings as $rating)
                                                         <option @selected(($row[$field] ?? '') === $rating)>{{ $rating }}</option>
                                                     @endforeach
                                                 </select>
                                             @else
-                                                <input name="actions[{{ $type }}][{{ $field }}]" class="form-control form-control-sm text-uppercase @error("actions.$type.to") is-invalid @enderror" placeholder="{{ $fieldLabel }}"
+                                                <input name="actions[{{ $type }}][{{ $field }}]" class="form-control form-control-sm text-uppercase @error("actions.$type.to") is-invalid @enderror" style="width: 7rem" placeholder="{{ $fieldLabel }}"
                                                        value="{{ $row[$field] ?? ($type === 'division_change' && $field === 'to' ? $owner : '') }}" maxlength="20" aria-label="{{ $fieldLabel }}" @if($type === 'division_change' && $field === 'from') data-division-from @endif>
                                             @endif
-                                        </div>
-                                    @endforeach
-                                </div>
-                                @error("actions.$type.to")<div class="text-danger small">{{ $message }}</div>@enderror
-                            @endif
-                            @if(in_array('fast_track', $spec['fields'], true))
-                                <div class="row g-2 mt-1 align-items-center">
-                                    <div class="col-6">
-                                        <input name="actions[{{ $type }}][requested_by]" inputmode="numeric" class="form-control form-control-sm @error("actions.$type.requested_by") is-invalid @enderror" placeholder="Requested by (VATSIM ID)" value="{{ $row['requested_by'] ?? '' }}">
+                                        @endforeach
+                                        @if(in_array('fast_track', $spec['fields'], true))
+                                            <div class="form-check mb-0 ms-2">
+                                                <input class="form-check-input" type="checkbox" name="actions[{{ $type }}][fast_track]" value="1" id="a_ft" @checked(($row['fast_track'] ?? '') === '1')>
+                                                <label class="form-check-label" for="a_ft">Fast track</label>
+                                            </div>
+                                        @endif
                                     </div>
-                                    <div class="col-6">
-                                        <div class="form-check">
-                                            <input class="form-check-input" type="checkbox" name="actions[{{ $type }}][fast_track]" value="1" id="a_ft" @checked(($row['fast_track'] ?? '') === '1')>
-                                            <label class="form-check-label" for="a_ft">Fast track</label>
-                                        </div>
-                                    </div>
-                                </div>
-                                @error("actions.$type.requested_by")<div class="text-danger small">{{ $message }}</div>@enderror
-                            @endif
-                            <input name="actions[{{ $type }}][note]" class="form-control form-control-sm mt-1 @error("actions.$type.note") is-invalid @enderror" maxlength="500"
-                                   placeholder="{{ $spec['used'] && $type !== 'other' ? 'Note (optional)' : 'Note (required)' }}" value="{{ $row['note'] ?? '' }}">
-                            @error("actions.$type.note")<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                    @error("actions.$type.to")<div class="text-danger small">{{ $message }}</div>@enderror
+                                @endif
+                                @if(in_array('fast_track', $spec['fields'], true))
+                                    <input name="actions[{{ $type }}][requested_by]" inputmode="numeric" aria-label="Requested by" class="form-control form-control-sm mt-2 @error("actions.$type.requested_by") is-invalid @enderror" style="width: 15rem" placeholder="Requested by (VATSIM ID)" value="{{ $row['requested_by'] ?? '' }}">
+                                    @error("actions.$type.requested_by")<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                @endif
+                                @php($noteRequired = ! $spec['used'] || $type === 'other')
+                                @if($noteRequired || $type === 'referred_membership')
+                                    <input name="actions[{{ $type }}][note]" aria-label="Note" class="form-control form-control-sm {{ count($spec['fields']) ? 'mt-2' : '' }} @error("actions.$type.note") is-invalid @enderror" maxlength="500"
+                                           placeholder="{{ $noteRequired ? ($type === 'other' ? 'What did you do?' : 'Why? (required)') : 'Note (optional)' }}" value="{{ $row['note'] ?? '' }}">
+                                    @error("actions.$type.note")<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                @endif
+                            </div>
                         </div>
-                    </div>
+                    @endforeach
+                    @if($loop->last)</div></details>@endif
                 @endforeach
+                <div class="form-text mt-2">Leave everything unticked if you only looked.</div>
             </div>
         </div>
-        <button class="btn btn-success btn-lg w-100 mb-4">Save to the Terminal log</button>
+
+        <div class="tl-row">
+            <label for="notes" class="tl-label">Notes</label>
+            <textarea id="notes" name="notes" rows="2" class="form-control" maxlength="5000" style="max-width: 36rem">{{ old('notes') }}</textarea>
+        </div>
+    </div>
+    <div class="card-footer d-flex justify-content-end gap-2 py-3 px-4">
+        <a href="{{ route('vatssa.terminal.index') }}" class="btn btn-link">Cancel</a>
+        <button class="btn btn-success">Save</button>
     </div>
 </div>
 </form>
@@ -244,10 +242,9 @@
         document.getElementById('notEmea').hidden = !notEmea;
         document.getElementById('transferDecision').hidden = notEmea;
 
-        var decision = form.querySelector('[data-show-reason="transfer_in"] [data-decision]:checked');
-        var denied = notEmea || (decision && decision.value === 'denied');
-        document.getElementById('denyBox').hidden = !denied || notEmea;
-        document.getElementById('denyOther').hidden = document.getElementById('deny_reason').value !== 'other';
+        var decision = form.querySelector('#transferDecision [data-decision]:checked');
+        document.getElementById('denyBox').hidden = !(decision && decision.value === 'denied');
+        document.getElementById('deny_other').hidden = document.getElementById('deny_reason').value !== 'other';
         document.getElementById('emailBox').hidden = !document.getElementById('send_email').checked;
 
         form.querySelectorAll('[data-action]').forEach(function (box) {
@@ -257,20 +254,19 @@
         if (divFrom && divFrom.value === '' && division.value) { divFrom.value = division.value.toUpperCase(); }
 
         var select = form.querySelector('[data-comment-select]');
-        if (select) {
-            var option = select.options[select.selectedIndex];
-            var text = option ? option.getAttribute('data-text') : null;
-            form.querySelector('[data-comment-copy]').hidden = !text;
-            form.querySelector('[data-comment-text]').value = text || '';
-        }
+        var option = select.options[select.selectedIndex];
+        var text = option ? option.getAttribute('data-text') : null;
+        form.querySelector('[data-comment-copy]').hidden = !text;
+        form.querySelector('[data-comment-text]').textContent = text || '';
     }
 
     form.addEventListener('change', refresh);
-    form.addEventListener('input', function (e) { if (e.target === region) { refresh(); } });
-    form.querySelector('[data-copy]').addEventListener('click', function () {
-        var field = form.querySelector('[data-comment-text]');
-        field.select();
-        if (navigator.clipboard) { navigator.clipboard.writeText(field.value); }
+    region.addEventListener('input', refresh);
+    form.querySelector('[data-copy]').addEventListener('click', function (e) {
+        var text = form.querySelector('[data-comment-text]').textContent;
+        if (navigator.clipboard) {
+            navigator.clipboard.writeText(text).then(function () { e.target.textContent = 'Copied'; setTimeout(function () { e.target.textContent = 'Copy'; }, 1500); });
+        }
     });
     refresh();
 })();

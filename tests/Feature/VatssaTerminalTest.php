@@ -55,7 +55,6 @@ class VatssaTerminalTest extends TestCase
     {
         return $this->actingAs($as)->post(route('vatssa.terminal.store'), array_merge([
             'cid' => 1500100,
-            'member_name' => 'Thandi Mokoena',
             'reason' => 'rating_update',
         ], $overrides));
     }
@@ -404,7 +403,7 @@ class VatssaTerminalTest extends TestCase
     public function first_names_for_the_email_are_tidy(): void
     {
         $this->assertSame('Arno', VatssaTerminal::firstName('arno coetzee'));
-        $this->assertSame('there', VatssaTerminal::firstName(null));
-        $this->assertSame('there', VatssaTerminal::firstName('  '));
+        $this->assertNull(VatssaTerminal::firstName(null));
+        $this->assertNull(VatssaTerminal::firstName('  '));
     }
 }

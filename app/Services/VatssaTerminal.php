@@ -261,7 +261,7 @@ class VatssaTerminal
         $successful = $query->decision === 'approved';
         $reasonText = $successful ? '' : ($query->deny_reason === 'other' ? (string) $query->deny_other : self::DENY_EMAIL_TEXT[$query->deny_reason] ?? '');
         $rendered = $templates->render($successful ? 'terminal_transfer_successful' : 'terminal_transfer_unsuccessful', [
-            'first_name' => self::firstName($query->member_name),
+            'first_name' => self::firstName($query->member_name) ?? '',
             'reason' => $reasonText,
             'website_link' => (string) config('vatssa.terminal.website_url'),
             'training_link' => route('training.apply'),
@@ -285,11 +285,14 @@ class VatssaTerminal
         return true;
     }
 
-    public static function firstName(?string $name): string
+    /**
+     * The member's first name, when CC knows them. Null: the email says "Hello,".
+     */
+    public static function firstName(?string $name): ?string
     {
         $first = Arr::first(preg_split('/\s+/', trim((string) $name)) ?: []);
 
-        return $first ? mb_convert_case($first, MB_CASE_TITLE) : 'there';
+        return $first ? mb_convert_case($first, MB_CASE_TITLE) : null;
     }
 
     /**
