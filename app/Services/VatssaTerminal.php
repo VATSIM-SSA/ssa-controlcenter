@@ -232,20 +232,21 @@ class VatssaTerminal
                 $errors["{$key}.note"] = 'Say what was done.';
             }
             if (in_array('comment_code', $spec['fields'], true)) {
+                // A preset is kept by its code. Words that are not exactly a preset's are kept as
+                // written, so the log shows what really went into the terminal.
                 $code = (string) ($row['comment_code'] ?? '');
-                if ($code === 'other') {
-                    // Written by hand, not a preset.
-                    $text = trim((string) ($row['comment_text'] ?? ''));
-                    if ($text === '') {
-                        $errors["{$key}.comment_text"] = 'Paste the comment you added.';
-                    }
-                    $action['comment_code'] = null;
+                $text = trim((string) ($row['comment_text'] ?? ''));
+                $preset = $code === '' || $code === 'other' ? null : VatssaTerminalComment::whereKey($code)->where('active', true)->first();
+                $action['comment_code'] = null;
+                $action['comment_text'] = null;
+                if ($preset && ($text === '' || $text === trim($preset->text))) {
+                    $action['comment_code'] = $preset->code;
+                } elseif ($text !== '') {
                     $action['comment_text'] = mb_substr($text, 0, 1000);
+                } elseif ($code !== '' && $code !== 'other') {
+                    $errors["{$key}.comment_code"] = 'Pick the comment that was added.';
                 } else {
-                    if (! VatssaTerminalComment::whereKey($code)->where('active', true)->exists()) {
-                        $errors["{$key}.comment_code"] = 'Pick the comment that was added.';
-                    }
-                    $action['comment_code'] = $code;
+                    $errors["{$key}.comment_text"] = 'Pick a preset or write the comment you added.';
                 }
             }
             if (in_array('from', $spec['fields'], true)) {

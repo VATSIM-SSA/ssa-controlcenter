@@ -142,15 +142,26 @@ class VatssaTerminalTest extends TestCase
     }
 
     #[Test]
-    public function a_comment_can_be_written_by_hand(): void
+    public function a_comment_is_a_preset_or_the_words_as_written(): void
     {
-        $this->log($this->operator, ['actions' => ['comment' => ['on' => '1', 'comment_code' => 'other']]])->assertSessionHasErrors('actions.comment.comment_text');
-        $this->log($this->operator, ['actions' => ['comment' => ['on' => '1', 'comment_code' => 'other', 'comment_text' => 'SSA | MM - CERT accessed for a one-off check.']]])
-            ->assertSessionHasNoErrors();
-        $action = VatssaTerminalQuery::sole()->actions()->sole();
-        $this->assertNull($action->comment_code);
-        $this->assertSame('SSA | MM - CERT accessed for a one-off check.', $action->comment_text);
-        $this->actingAs($this->operator)->get(route('vatssa.terminal.show', $action->query_id))->assertSee('CERT accessed for a one-off check');
+        $preset = VatssaTerminalComment::find('SSA-VT-003')->text;
+        $comment = fn (array $fields) => $this->log($this->operator, ['actions' => ['comment' => ['on' => '1'] + $fields]]);
+
+        $comment([])->assertSessionHasErrors('actions.comment.comment_text');
+        $comment(['comment_code' => 'other'])->assertSessionHasErrors('actions.comment.comment_text');
+        $this->assertSame(0, VatssaTerminalQuery::count());
+
+        // The preset's own words, or no words: kept as the preset.
+        $comment(['comment_code' => 'SSA-VT-003', 'comment_text' => $preset])->assertSessionHasNoErrors();
+        $comment(['comment_code' => 'SSA-VT-003'])->assertSessionHasNoErrors();
+        // A preset with its words changed, or own wording: kept as written.
+        $comment(['comment_code' => 'SSA-VT-003', 'comment_text' => $preset . ' Fast tracked.'])->assertSessionHasNoErrors();
+        $comment(['comment_code' => 'other', 'comment_text' => 'SSA | MM - CERT accessed for a one-off check.'])->assertSessionHasNoErrors();
+
+        $actions = VatssaTerminalQuery::orderBy('id')->with('actions')->get()->map(fn ($q) => $q->actions->sole());
+        $this->assertSame(['SSA-VT-003', 'SSA-VT-003', null, null], $actions->pluck('comment_code')->all());
+        $this->assertSame([null, null, $preset . ' Fast tracked.', 'SSA | MM - CERT accessed for a one-off check.'], $actions->pluck('comment_text')->all());
+        $this->actingAs($this->operator)->get(route('vatssa.terminal.show', $actions[3]->query_id))->assertSee('CERT accessed for a one-off check');
     }
 
     #[Test]
