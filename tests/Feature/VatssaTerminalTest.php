@@ -424,6 +424,12 @@ class VatssaTerminalTest extends TestCase
         $this->assertSame('SSA | Transfer in from UK denied: disciplinary history in the last 12 months (TVCP 5.4). Member informed.', $draft($transfer + ['decision' => 'denied', 'deny_reason' => 'disciplinary']));
         $this->assertSame('SSA | Transfer in from UK denied: account under 90 days old. Member informed.', $draft($transfer + ['decision' => 'denied', 'deny_reason' => 'other', 'deny_other' => 'account under 90 days old.']));
         $this->assertStringContainsString('outside EMEA, referred to myVATSIM', $draft(['previous_region' => 'AMAS'] + $transfer));
+        $this->assertSame('SSA | Transfer in from GBR denied: region transfer, to be requested through myVATSIM. Member informed.',
+            $draft(['previous_division' => 'GBR', 'decision' => 'denied', 'deny_reason' => 'not_emea'] + $transfer));
+        $this->assertSame('SSA | Transfer in from UK denied. Member informed.', $draft($transfer + ['decision' => 'denied']));
+        foreach (['not_emea', 'disciplinary', 'email_mismatch', 'other', ''] as $reason) {
+            $this->assertStringNotContainsString('Terminal log', $draft($transfer + ['decision' => 'denied', 'deny_reason' => $reason, 'deny_other' => 'x']));
+        }
 
         $this->assertStringEndsWith('Accepted.', $draft(['reason' => 'visiting', 'decision' => 'accepted']));
         $this->assertStringEndsWith('Not accepted.', $draft(['reason' => 'visiting', 'decision' => 'not_accepted']));

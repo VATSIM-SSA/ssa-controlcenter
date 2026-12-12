@@ -100,11 +100,13 @@ class VatssaTerminal
             'transfer_in' => match (true) {
                 $region !== '' && $region !== self::REGION => "Transfer request{$from} ({$region}) not handled by the division: outside EMEA, referred to myVATSIM.",
                 ($input['decision'] ?? '') === 'approved' => "Transfer in{$from} approved. Division changed to " . config('app.owner_code') . '.',
-                default => "Transfer in{$from} denied: " . match ($input['deny_reason'] ?? '') {
-                    'disciplinary' => 'disciplinary history in the last 12 months (TVCP 5.4).',
-                    'email_mismatch' => 'request not sent from the email address on the account.',
-                    'other' => rtrim(trim((string) ($input['deny_other'] ?? '')), '.') . '.',
-                    default => 'see the Terminal log.',
+                // Read by VATSIM Membership too, who cannot see CC: the comment must stand on its own.
+                default => "Transfer in{$from} denied" . match ($input['deny_reason'] ?? '') {
+                    'not_emea' => ': region transfer, to be requested through myVATSIM.',
+                    'disciplinary' => ': disciplinary history in the last 12 months (TVCP 5.4).',
+                    'email_mismatch' => ': request not sent from the email address on the account.',
+                    'other' => ': ' . rtrim(trim((string) ($input['deny_other'] ?? '')), '.') . '.',
+                    default => '.',
                 } . ' Member informed.',
             },
             'visiting' => ($input['decision'] ?? '') === 'accepted'
