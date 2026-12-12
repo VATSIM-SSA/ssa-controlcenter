@@ -154,7 +154,6 @@ return [
         'vatssa.templates.manage',              // Email templates and Reply-To (admin)
         'vatssa.terminal.view',                 // Terminal log and roster statistics (Terminal Operator, admin)
         'vatssa.terminal.log',                  // log a terminal profile opened (Terminal Operator, admin)
-        'vatssa.terminal.comments.manage',      // preset terminal comments (admin)
     ],
 
     'matrix' => [

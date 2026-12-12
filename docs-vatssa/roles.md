@@ -20,7 +20,6 @@ VATSSA replaces upstream's roles with its own. Roles are granted per area or glo
 | `vatssa.groups.manage` | everything on [groups](groups.md) | admin |
 | `vatssa.terminal.view` | the Terminal log and its statistics | Terminal Operator, admin |
 | `vatssa.terminal.log` | log a terminal profile opened | Terminal Operator, admin |
-| `vatssa.terminal.comments.manage` | the preset terminal comments | admin |
 
 **Query user** (public VATSIM data for a VATSIM ID) is open to anyone holding any role.
 

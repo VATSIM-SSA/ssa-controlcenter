@@ -170,10 +170,10 @@
             </x-sidebar.section>
         @endif
 
-        @if(auth()->user()->canAny(['system.health.view', 'notifications.templates.manage', 'vatssa.discord.rules.view', 'vatssa.theory.exams.manage', 'vatssa.templates.manage', 'vatssa.terminal.comments.manage']) || auth()->user()->can('viewAny', App\Models\Position::class))
+        @if(auth()->user()->canAny(['system.health.view', 'notifications.templates.manage', 'vatssa.discord.rules.view', 'vatssa.theory.exams.manage', 'vatssa.templates.manage']) || auth()->user()->can('viewAny', App\Models\Position::class))
 
             {{-- Nav Item - Utilities Collapse Menu --}}
-            <x-sidebar.section icon="fa-cogs" title="Administration" :active="Route::is('admin.*') || Route::is('positions.*') || Route::is('vote.overview') || Route::is('vatssa.discord.rules.*') || Route::is('vatssa.terminal.comments')" id="collapseUtilities">
+            <x-sidebar.section icon="fa-cogs" title="Administration" :active="Route::is('admin.*') || Route::is('positions.*') || Route::is('vote.overview') || Route::is('vatssa.discord.rules.*')" id="collapseUtilities">
                 @can('system.health.view')
                     <x-sidebar.item :href="route('admin.settings')" title="Settings" collapse />
                     <x-sidebar.item :href="route('vote.overview')" title="Votes" collapse />
@@ -192,9 +192,6 @@
                 @if(Auth::user()->can('vatssa.templates.manage') || Auth::user()->can('notifications.templates.manage')) {{-- VATSSA: includes upstream's Notification templates --}}
                     <x-sidebar.item :href="route('vatssa.admin.templates')" title="Email templates" collapse />
                 @endif
-                @can('vatssa.terminal.comments.manage') {{-- VATSSA --}}
-                    <x-sidebar.item :href="route('vatssa.terminal.comments')" title="Terminal comments" collapse />
-                @endcan
             </x-sidebar.section>
 
         @endif

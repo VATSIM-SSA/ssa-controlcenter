@@ -71,21 +71,72 @@ class VatssaTerminal
 
     public const REGION = 'EMEA';
 
+    /** Every terminal comment starts with this. */
+    public const COMMENT_PREFIX = 'SSA | ';
+
+    /** Ratings a member trains for; a move up between two of these is a normal upgrade. */
+    private const TRAINED = ['OBS', 'S1', 'S2', 'S3', 'C1'];
+
     /**
-     * The preset comment the form suggests. Rating changes are keyed "FROM>TO", fast track
-     * "FT:FROM>TO". A suggestion is only made while that preset is active.
+     * The comment to add in the terminal, written from what the form says. The operator can
+     * change the words before copying it; the log keeps whatever was finally added.
+     *
+     * @param  array<string, mixed>  $input  the form, as posted
      */
-    public const SUGGESTED_COMMENTS = [
-        'rating' => [
-            'OBS>S1' => 'SSA-VT-001', 'S1>S2' => 'SSA-VT-003', 'S2>S3' => 'SSA-VT-004', 'S3>C1' => 'SSA-VT-005',
-            'FT:OBS>S1' => 'SSA-VT-006', 'FT:S1>S2' => 'SSA-VT-007', 'FT:S2>S3' => 'SSA-VT-008',
-            'C1>I1' => 'SSA-VT-010', 'C1>C3' => 'SSA-VT-011', 'I1>I3' => 'SSA-VT-012', 'I1>C1' => 'SSA-VT-002', 'I3>C3' => 'SSA-VT-015',
-        ],
-        'visiting' => 'SSA-VT-013',
-        'staff_check' => 'SSA-VT-014',
-        'transfer_denied_disciplinary' => 'SSA-VT-009',
-        'transfer_denied' => 'SSA-VT-016',
-    ];
+    public static function draftComment(array $input): string
+    {
+        $reason = (string) ($input['reason'] ?? '');
+        $rating = $input['actions']['rating_change'] ?? [];
+        $region = strtoupper(trim((string) ($input['previous_region'] ?? '')));
+        $division = strtoupper(trim((string) ($input['previous_division'] ?? '')));
+        $from = $division !== '' ? " from {$division}" : '';
+
+        $text = match ($reason) {
+            'rating_update' => self::ratingSentence(
+                strtoupper(trim((string) ($rating['from'] ?? ''))),
+                strtoupper(trim((string) ($rating['to'] ?? ''))),
+                filter_var($rating['fast_track'] ?? false, FILTER_VALIDATE_BOOL),
+            ),
+            'transfer_in' => match (true) {
+                $region !== '' && $region !== self::REGION => "Transfer request{$from} ({$region}) not handled by the division: outside EMEA, referred to myVATSIM.",
+                ($input['decision'] ?? '') === 'approved' => "Transfer in{$from} approved. Division changed to " . config('app.owner_code') . '.',
+                default => "Transfer in{$from} denied: " . match ($input['deny_reason'] ?? '') {
+                    'disciplinary' => 'disciplinary history in the last 12 months (TVCP 5.4).',
+                    'email_mismatch' => 'request not sent from the email address on the account.',
+                    'other' => rtrim(trim((string) ($input['deny_other'] ?? '')), '.') . '.',
+                    default => 'see the Terminal log.',
+                } . ' Member informed.',
+            },
+            'visiting' => ($input['decision'] ?? '') === 'accepted'
+                ? 'Visiting controller check: no disciplinary history against the request. Accepted.'
+                : 'Visiting controller check: disciplinary history rules out the request. Not accepted.',
+            'staff_check' => 'Staff eligibility check for a staff application.',
+            'other' => 'Profile accessed: ' . rtrim(trim((string) ($input['reason_other'] ?? '')), '.') . '.',
+            default => '',
+        };
+
+        return $text === '' ? '' : self::COMMENT_PREFIX . $text;
+    }
+
+    private static function ratingSentence(string $from, string $to, bool $fastTrack): string
+    {
+        if ($from === '' || $to === '') {
+            return 'Rating changed.';
+        }
+        $fromIndex = array_search($from, self::TRAINED, true);
+        $toIndex = array_search($to, self::TRAINED, true);
+
+        return match (true) {
+            $fastTrack => "Rating upgraded from {$from} to {$to} under the Fast Track Path Policy.",
+            $fromIndex !== false && $toIndex !== false && $toIndex > $fromIndex => "Rating upgraded from {$from} to {$to} after passing the theory exam, mentor sessions and "
+                . ($to === 'S1' ? 'checkride.' : 'Controller Practical Test (CPT).'),
+            in_array($to, ['I1', 'I3'], true) && ! in_array($from, ['I1', 'I3'], true) => "Instructor rating {$to} granted (from {$from}): member is an ATC Training Instructor.",
+            in_array($from, ['I1', 'I3'], true) && ! in_array($to, ['I1', 'I3'], true) => "Instructor rating {$from} removed: no longer an active member of the ATC Training Team. Returned to {$to}.",
+            $from === 'C1' && $to === 'C3' => 'Rating upgraded from C1 to C3 by the Division Director for contribution to the division.',
+            $from === 'I1' && $to === 'I3' => 'Rating upgraded from I1 to I3 by the Division Director for contribution to the division.',
+            default => "Rating changed from {$from} to {$to}.",
+        };
+    }
 
     /**
      * @return array<int, string>

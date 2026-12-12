@@ -197,20 +197,13 @@
                                 </div>
                                 <div class="tl-afields">
                                     @if($type === 'comment')
-                                        <select name="actions[comment][comment_code]" aria-label="Preset comment" class="form-select form-select-sm @error('actions.comment.comment_code') is-invalid @enderror" data-comment-select>
-                                            <option value="">Pick a preset, or write your own below</option>
-                                            @foreach($comments as $comment)
-                                                <option value="{{ $comment->code }}" data-text="{{ $comment->text }}" @selected(($row['comment_code'] ?? '') === $comment->code)>{{ $comment->code }} · {{ $comment->label }}</option>
-                                            @endforeach
-                                            <option value="other" @selected(($row['comment_code'] ?? '') === 'other')>Own wording</option>
-                                        </select>
-                                        @error('actions.comment.comment_code')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                         <textarea name="actions[comment][comment_text]" rows="3" aria-label="Comment text" class="form-control mt-2 @error('actions.comment.comment_text') is-invalid @enderror" maxlength="1000"
-                                                  placeholder="The comment exactly as it goes into the terminal" data-comment-text>{{ $row['comment_text'] ?? '' }}</textarea>
+                                                  placeholder="SSA | ..." data-comment-text>{{ $row['comment_text'] ?? '' }}</textarea>
                                         @error('actions.comment.comment_text')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                         <div class="d-flex align-items-center gap-3 mt-2">
                                             <button type="button" class="btn btn-sm btn-primary" data-copy><i class="far fa-copy"></i> Copy comment</button>
                                             <span class="small text-secondary" data-comment-state></span>
+                                            <button type="button" class="btn btn-sm btn-link p-0" data-redraft hidden>Use the written comment</button>
                                         </div>
                                     @endif
                                     @if(in_array('from', $spec['fields'], true))
@@ -286,7 +279,8 @@
 <script>
 (function () {
     var form = document.getElementById('terminalForm');
-    var suggest = @json($suggest);
+    var draftUrl = @json(route('vatssa.terminal.comment-draft'));
+    var drafted = '';
     var owner = @json($owner);
     var reasonLabels = @json(VatssaTerminal::REASONS);
     var order = ['member', 'reason', 'details', 'done'];
@@ -304,7 +298,6 @@
     function row(type) { return q('[data-action="' + type + '"]'); }
     function isOn(type) { return row(type).querySelector('[data-on]').value === '1'; }
     function setOn(type, on) { row(type).querySelector('[data-on]').value = on ? '1' : '0'; }
-    function presetText() { var o = q('[data-comment-select]').selectedOptions[0]; return o ? o.getAttribute('data-text') : null; }
     function field(name) { return q('[data-field="' + name + '"]'); }
 
     function go(target) {
@@ -366,27 +359,29 @@
 
         form.querySelectorAll('[data-action]').forEach(function (r) { r.querySelector('[data-on]').value = '0'; });
         setOn('comment', true);
-        var code = '';
         if (r === 'rating_update') {
             setOn('rating_change', true);
             field('rating_change.from').value = rating('from');
             field('rating_change.to').value = rating('to');
             field('rating_change.fast_track').checked = rating('fast_track');
             field('rating_change.requested_by').value = rating('requested_by');
-            code = suggest.rating[(rating('fast_track') ? 'FT:' : '') + rating('from') + '>' + rating('to')] || '';
-        } else if (r === 'transfer_in') {
-            if (d === 'approved') {
-                setOn('division_change', true);
-                field('division_change.from').value = q('#previous_division').value.toUpperCase();
-                field('division_change.to').value = owner;
-            } else {
-                code = (!notEmea() && q('#deny_reason').value === 'disciplinary' ? suggest.transfer_denied_disciplinary : suggest.transfer_denied) || '';
-            }
-        } else if (r === 'visiting' || r === 'staff_check') {
-            code = suggest[r] || '';
+        } else if (r === 'transfer_in' && d === 'approved') {
+            setOn('division_change', true);
+            field('division_change.from').value = q('#previous_division').value.toUpperCase();
+            field('division_change.to').value = owner;
         }
-        q('[data-comment-select]').value = code;
-        q('[data-comment-text]').value = presetText() || '';
+        refresh(); // switches the new rows' fields on, so the draft request carries them
+        draft();
+    }
+
+    // The comment is written on the server from the form so far, so its wording lives in one place.
+    function draft() {
+        var box = q('[data-comment-text]');
+        var data = new FormData(form);
+        fetch(draftUrl, { method: 'POST', body: data, headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function (res) { return res.ok ? res.json() : { text: '' }; })
+            .then(function (json) { drafted = json.text || ''; box.value = drafted; refresh(); })
+            .catch(function () { refresh(); });
     }
 
     function refresh() {
@@ -416,13 +411,11 @@
         });
         q('[data-actions-empty]').hidden = any;
 
-        // The comment: a preset fills the box; changing the words makes it your own wording.
+        // The comment: written from the reason, the operator may change the words.
         var text = q('[data-comment-text]').value.trim();
-        var preset = presetText();
         var state = q('[data-comment-state]');
-        if (q('[data-comment-select]').value === 'other') { state.textContent = text ? 'Own wording' : ''; }
-        else if (preset) { state.textContent = 'Preset ' + q('[data-comment-select]').value; }
-        else { state.textContent = ''; }
+        state.textContent = text === '' ? '' : (text === drafted.trim() ? 'Written from what you entered' : 'Your wording');
+        q('[data-redraft]').hidden = drafted === '' || text === drafted.trim();
         q('[data-copy]').disabled = text === '';
     }
 
@@ -445,6 +438,7 @@
         }
         var change = e.target.closest('[data-change]');
         if (change) { e.preventDefault(); go(change.closest('[data-step]').getAttribute('data-step')); }
+        if (e.target.closest('[data-redraft]')) { q('[data-comment-text]').value = drafted; refresh(); }
         var remove = e.target.closest('[data-remove]');
         if (remove) { setOn(remove.closest('[data-action]').getAttribute('data-action'), false); refresh(); }
         var add = e.target.closest('[data-add-type]');
@@ -459,15 +453,9 @@
 
     form.addEventListener('change', function (e) {
         if (e.target.matches('[data-reason]')) { go(hasDetails(reason()) ? 'details' : 'done'); return; }
-        if (e.target.matches('[data-comment-select]') && e.target.value !== 'other') { q('[data-comment-text]').value = presetText() || ''; }
         refresh();
     });
     form.addEventListener('input', function (e) {
-        if (e.target.matches('[data-comment-text]')) {
-            var select = q('[data-comment-select]');
-            var preset = presetText();
-            if (select.value !== 'other' && preset !== null && e.target.value.trim() !== preset.trim()) { select.value = 'other'; }
-        }
         if (e.target === region || e.target.matches('[data-comment-text]')) { refresh(); }
     });
     q('#cid').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); steps.member.querySelector('[data-next]').click(); } });

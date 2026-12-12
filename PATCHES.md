@@ -47,9 +47,8 @@ they carry risk.
 (groups; admin holds it through `**`). Listed, so `AuthServiceProvider` makes it a gate.
 
 **Also (2026-12-11):** the role `terminal-operator` (global), its grant permission
-`roles.terminal-operator.manage` (admin only, through `**`), and three catalogue entries:
-`vatssa.terminal.view` and `vatssa.terminal.log` (Terminal Operator), and
-`vatssa.terminal.comments.manage` (admin). See the Terminal log entry below.
+`roles.terminal-operator.manage` (admin only, through `**`), and two catalogue entries:
+`vatssa.terminal.view` and `vatssa.terminal.log` (Terminal Operator). See the Terminal log entry below.
 
 **Why it diverges.** VATSSA runs its own roles (`admin`, `atc-training-manager`,
 `pipeline-coordinator`, `mentor`, `nav-editor`, `feedback-team`) in place of
@@ -422,7 +421,7 @@ a per-group cache lock; CIDs must be 800000 to 3000000 or a VATSIM sandbox accou
 `ActivityLogService`, `User::name`.
 **Detector:** `tests/Feature/VatssaGroupsTest.php`.
 
-### Terminal log: `app/Models/VatssaTerminal*.php` (3), `app/Models/VatssaRosterSnapshot.php`, `app/Services/VatssaTerminal.php`, `app/Services/VatssaRosterChanges.php`, `app/Services/VatssaVatsimPublic.php`, `app/Http/Controllers/VatssaTerminalController.php`, `app/Http/Controllers/VatssaTerminalStatsController.php`, `app/Http/Controllers/VatssaQueryUserController.php`, `app/Console/Commands/VatssaRosterSnapshot.php`, `app/Mail/VatssaTerminalOutcomeMail.php`, `resources/views/vatssa/terminal/*` (8), `resources/views/vatssa/query-user.blade.php`, `resources/views/vatssa/mail/terminal-outcome.blade.php`, `resources/views/vatssa/sidebar/terminal.blade.php`, `database/migrations/2026_12_11_100000_vatssa_create_terminal_log.php`, `tests/Feature/VatssaTerminalTest.php`
+### Terminal log: `app/Models/VatssaTerminal*.php` (3), `app/Models/VatssaRosterSnapshot.php`, `app/Services/VatssaTerminal.php`, `app/Services/VatssaRosterChanges.php`, `app/Services/VatssaVatsimPublic.php`, `app/Http/Controllers/VatssaTerminalController.php`, `app/Http/Controllers/VatssaTerminalStatsController.php`, `app/Http/Controllers/VatssaQueryUserController.php`, `app/Console/Commands/VatssaRosterSnapshot.php`, `app/Mail/VatssaTerminalOutcomeMail.php`, `resources/views/vatssa/terminal/*` (7), `resources/views/vatssa/query-user.blade.php`, `resources/views/vatssa/mail/terminal-outcome.blade.php`, `resources/views/vatssa/sidebar/terminal.blade.php`, `database/migrations/2026_12_11_100000_vatssa_create_terminal_log.php`, `tests/Feature/VatssaTerminalTest.php`
 
 The Terminal log at `/terminal` (2026-12-11) replaces the Terminal Management and
 Transfer In sheets. One row per VATSIM terminal profile opened, with the actions done
@@ -430,8 +429,10 @@ while it was open. A transfer in is one decision: approve adds the division chan
 request from outside EMEA is denied, referred to myVATSIM and marked opened in error.
 The outcome email goes to the address the request came from, which is never stored
 (templates `terminal_transfer_*` on the Email templates page; `config/vatssa.php`
-`terminal.*`). Only verdicts are kept. Preset comments (SSA-VT-001 on) are seeded by the
-migration and edited at `/terminal/comments`. Statistics: `vatssa:roster-snapshot` copies
+`terminal.*`). Only verdicts are kept. The terminal comment is written from the form
+(`VatssaTerminal::draftComment`, always starting `SSA | `) and may be reworded before it is
+copied; the log keeps the words added. The old sheet's presets (SSA-VT-001 to 016) are seeded
+for history only. Statistics: `vatssa:roster-snapshot` copies
 the nightly division list (`vatssa_vatsim_members`) on the 1st and 15th, no VATSIM call;
 joins, leaves (destination from the existing leaver checks) and rating changes between
 snapshots, with rating changes missing from the log flagged unless to or from INA/SUS.
@@ -591,8 +592,7 @@ in Administration. Each section's guard and active state include the new permiss
 **Also (2026-12-11):** one line after the Groups include, `@include('vatssa.sidebar.terminal')`:
 Terminal log for `vatssa.terminal.view` and Query user for any staff member. Reports gains
 **Membership statistics** (`vatssa.terminal.view`, which is also added to the section's guard and
-active state); Administration gains **Terminal comments** (`vatssa.terminal.comments.manage`,
-likewise added to its guard and active state).
+active state).
 **Detector:** `tests/Feature/VatssaTerminalTest.php` (sidebar test).
 
 Two items in the Reports section render with no `@can` guard while every other

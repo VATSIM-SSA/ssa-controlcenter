@@ -93,8 +93,7 @@ Route::prefix('terminal')->name('vatssa.terminal.')->group(function () {
     Route::get('/', [VatssaTerminalController::class, 'index'])->name('index');
     Route::get('/log', [VatssaTerminalController::class, 'create'])->name('create');
     Route::post('/log', [VatssaTerminalController::class, 'store'])->middleware('throttle:30,1')->name('store');
-    Route::get('/comments', [VatssaTerminalController::class, 'comments'])->name('comments');
-    Route::post('/comments', [VatssaTerminalController::class, 'saveComment'])->name('comments.save');
+    Route::post('/comment-draft', [VatssaTerminalController::class, 'draftComment'])->middleware('throttle:60,1')->name('comment-draft');
     Route::get('/statistics', [VatssaTerminalStatsController::class, 'index'])->name('stats');
     Route::get('/statistics/{snapshot}', [VatssaTerminalStatsController::class, 'period'])->whereNumber('snapshot')->name('stats.period');
     Route::get('/{terminalQuery}', [VatssaTerminalController::class, 'show'])->whereNumber('terminalQuery')->name('show');

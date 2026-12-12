@@ -73,7 +73,7 @@ class VatssaTerminalTest extends TestCase
 
         foreach ([$this->operator, $this->admin] as $user) {
             $this->actingAs($user)->get(route('vatssa.terminal.index'))->assertOk();
-            $this->actingAs($user)->get(route('vatssa.terminal.create'))->assertOk()->assertSee('SSA-VT-001');
+            $this->actingAs($user)->get(route('vatssa.terminal.create'))->assertOk()->assertSee('comment-draft');
             $this->actingAs($user)->get(route('vatssa.terminal.stats'))->assertOk();
             $this->log($user)->assertRedirect();
         }
@@ -85,8 +85,7 @@ class VatssaTerminalTest extends TestCase
     {
         $this->assertFalse($this->admin->hasRole('terminal-operator'));
         $this->assertTrue($this->admin->can('vatssa.terminal.log'));
-        $this->assertTrue($this->admin->can('vatssa.terminal.comments.manage'));
-        $this->assertFalse($this->operator->can('vatssa.terminal.comments.manage'));
+        $this->assertTrue($this->admin->can('vatssa.terminal.view'));
     }
 
     #[Test]
@@ -162,13 +161,6 @@ class VatssaTerminalTest extends TestCase
         $this->assertSame(['SSA-VT-003', 'SSA-VT-003', null, null], $actions->pluck('comment_code')->all());
         $this->assertSame([null, null, $preset . ' Fast tracked.', 'SSA | MM - CERT accessed for a one-off check.'], $actions->pluck('comment_text')->all());
         $this->actingAs($this->operator)->get(route('vatssa.terminal.show', $actions[3]->query_id))->assertSee('CERT accessed for a one-off check');
-    }
-
-    #[Test]
-    public function the_form_suggests_only_active_presets(): void
-    {
-        $this->actingAs($this->operator)->get(route('vatssa.terminal.create'))->assertOk()
-            ->assertViewHas('suggest', fn ($s) => $s['rating']['S1>S2'] === 'SSA-VT-003' && ! isset($s['rating']['C1>C3']) && $s['visiting'] === 'SSA-VT-013');
     }
 
     #[Test]
@@ -281,21 +273,6 @@ class VatssaTerminalTest extends TestCase
         $this->log($this->operator, ['opened_at' => now()->addDay()->format('Y-m-d\TH:i')])->assertSessionHasErrors('opened_at');
         $this->log($this->operator, ['opened_at' => now()->subDay()->format('Y-m-d\TH:i')])->assertSessionHasNoErrors();
         $this->assertTrue(VatssaTerminalQuery::sole()->opened_at->isYesterday());
-    }
-
-    #[Test]
-    public function preset_comments_are_admin_only_and_keep_their_code(): void
-    {
-        $this->actingAs($this->operator)->get(route('vatssa.terminal.comments'))->assertForbidden();
-        $this->actingAs($this->operator)->post(route('vatssa.terminal.comments.save'), ['code' => 'SSA-VT-017', 'label' => 'x', 'text' => 'y'])->assertForbidden();
-
-        $this->actingAs($this->admin)->get(route('vatssa.terminal.comments'))->assertOk()->assertSee('SSA-VT-016');
-        $this->actingAs($this->admin)->post(route('vatssa.terminal.comments.save'), ['code' => 'SSA-VT-017', 'label' => 'S3 to C1 FT', 'text' => 'SSA | MM - test', 'active' => '1'])->assertSessionHasNoErrors();
-        $this->actingAs($this->admin)->post(route('vatssa.terminal.comments.save'), ['code' => 'SSA-VT-001', 'label' => 'OBS to S1', 'text' => 'changed', 'active' => '0'])->assertSessionHasNoErrors();
-        $this->actingAs($this->admin)->post(route('vatssa.terminal.comments.save'), ['code' => 'bad code', 'label' => 'x', 'text' => 'y'])->assertSessionHasErrors('code');
-
-        $this->assertSame(17, VatssaTerminalComment::count());
-        $this->assertFalse(VatssaTerminalComment::find('SSA-VT-001')->active);
     }
 
     #[Test]
@@ -419,15 +396,49 @@ class VatssaTerminalTest extends TestCase
     public function the_sidebar_shows_terminal_to_operators_and_query_user_to_staff(): void
     {
         $this->actingAs($this->operator)->get(route('vatssa.terminal.index'))->assertSee(route('vatssa.terminal.create'))
-            ->assertSee(route('vatssa.query-user'))->assertSee('Membership statistics')->assertDontSee(route('vatssa.terminal.comments'));
+            ->assertSee(route('vatssa.query-user'))->assertSee('Membership statistics');
         $this->actingAs($this->operator)->get(route('vatssa.query-user'))->assertDontSee(route('vatssa.terminal.create'));
-        $this->actingAs($this->admin)->get(route('vatssa.terminal.index'))->assertSee(route('vatssa.terminal.comments'));
 
         $this->actingAs($this->withRole('mentor'))->get(route('vatssa.query-user'))->assertOk()
             ->assertSee(route('vatssa.query-user'))->assertDontSee(route('vatssa.terminal.index') . '"', false);
 
         $this->actingAs($this->withRole(null))->get('/dashboard')->assertOk()
             ->assertDontSee(route('vatssa.query-user'))->assertDontSee(route('vatssa.terminal.index') . '"', false);
+    }
+
+    #[Test]
+    public function the_comment_is_written_from_the_form_and_always_starts_with_ssa(): void
+    {
+        $draft = fn (array $input) => VatssaTerminal::draftComment($input);
+        $rating = fn (string $from, string $to, bool $ft = false) => $draft(['reason' => 'rating_update', 'actions' => ['rating_change' => ['from' => $from, 'to' => $to, 'fast_track' => $ft ? '1' : '0']]]);
+
+        $this->assertSame('SSA | Rating upgraded from OBS to S1 after passing the theory exam, mentor sessions and checkride.', $rating('OBS', 'S1'));
+        $this->assertSame('SSA | Rating upgraded from S1 to S2 after passing the theory exam, mentor sessions and Controller Practical Test (CPT).', $rating('S1', 'S2'));
+        $this->assertSame('SSA | Rating upgraded from S1 to S2 under the Fast Track Path Policy.', $rating('S1', 'S2', true));
+        $this->assertSame('SSA | Instructor rating I1 removed: no longer an active member of the ATC Training Team. Returned to C1.', $rating('I1', 'C1'));
+        $this->assertStringStartsWith('SSA | Instructor rating I1 granted', $rating('C1', 'I1'));
+        $this->assertSame('SSA | Rating changed from S2 to S1.', $rating('S2', 'S1'));
+
+        $transfer = ['reason' => 'transfer_in', 'previous_region' => 'emea', 'previous_division' => 'uk'];
+        $this->assertSame('SSA | Transfer in from UK approved. Division changed to ' . config('app.owner_code') . '.', $draft($transfer + ['decision' => 'approved']));
+        $this->assertSame('SSA | Transfer in from UK denied: disciplinary history in the last 12 months (TVCP 5.4). Member informed.', $draft($transfer + ['decision' => 'denied', 'deny_reason' => 'disciplinary']));
+        $this->assertSame('SSA | Transfer in from UK denied: account under 90 days old. Member informed.', $draft($transfer + ['decision' => 'denied', 'deny_reason' => 'other', 'deny_other' => 'account under 90 days old.']));
+        $this->assertStringContainsString('outside EMEA, referred to myVATSIM', $draft(['previous_region' => 'AMAS'] + $transfer));
+
+        $this->assertStringEndsWith('Accepted.', $draft(['reason' => 'visiting', 'decision' => 'accepted']));
+        $this->assertStringEndsWith('Not accepted.', $draft(['reason' => 'visiting', 'decision' => 'not_accepted']));
+        $this->assertSame('SSA | Staff eligibility check for a staff application.', $draft(['reason' => 'staff_check']));
+        $this->assertSame('SSA | Profile accessed: suspected underage.', $draft(['reason' => 'other', 'reason_other' => 'suspected underage']));
+        $this->assertSame('', $draft([]));
+    }
+
+    #[Test]
+    public function the_form_asks_the_server_for_the_comment(): void
+    {
+        $body = ['reason' => 'staff_check'];
+        $this->actingAs($this->withRole('mentor'))->postJson(route('vatssa.terminal.comment-draft'), $body)->assertForbidden();
+        $this->actingAs($this->operator)->postJson(route('vatssa.terminal.comment-draft'), $body)
+            ->assertOk()->assertExactJson(['text' => 'SSA | Staff eligibility check for a staff application.']);
     }
 
     #[Test]

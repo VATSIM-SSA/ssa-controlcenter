@@ -3,11 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
-use App\Models\VatssaTerminalAction;
-use App\Models\VatssaTerminalComment;
 use App\Models\VatssaTerminalQuery;
 use App\Services\VatssaMessageTemplates;
 use App\Services\VatssaTerminal;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -16,7 +15,7 @@ use Illuminate\View\View;
 
 /**
  * VATSSA: the Terminal log. See VatssaTerminal for the rules. View: vatssa.terminal.view;
- * logging: vatssa.terminal.log; preset comments: vatssa.terminal.comments.manage.
+ * logging: vatssa.terminal.log.
  */
 class VatssaTerminalController extends Controller
 {
@@ -53,20 +52,10 @@ class VatssaTerminalController extends Controller
 
         $cid = (int) $request->query('cid') ?: null;
 
-        $comments = VatssaTerminalComment::where('active', true)->orderBy('code')->get();
-        $active = $comments->pluck('code')->flip();
-        $suggest = VatssaTerminal::SUGGESTED_COMMENTS;
-        $suggest['rating'] = array_filter($suggest['rating'], fn ($code) => $active->has($code));
-        foreach (['visiting', 'staff_check', 'transfer_denied_disciplinary', 'transfer_denied'] as $key) {
-            $suggest[$key] = $active->has($suggest[$key]) ? $suggest[$key] : null;
-        }
-
         return view('vatssa.terminal.create', [
-            'suggest' => $suggest,
             'cid' => $cid,
             'memberName' => $cid ? User::find($cid)?->name : null,
             'reason' => array_key_exists((string) $request->query('reason'), VatssaTerminal::REASONS) ? $request->query('reason') : null,
-            'comments' => $comments,
             'ratings' => VatssaTerminal::ratings(),
             'owner' => config('app.owner_code'),
         ]);
@@ -103,38 +92,14 @@ class VatssaTerminalController extends Controller
         ]);
     }
 
-    public function comments(): View
-    {
-        Gate::authorize('vatssa.terminal.comments.manage');
-
-        return view('vatssa.terminal.comments', [
-            'comments' => VatssaTerminalComment::orderBy('code')->get(),
-            'uses' => VatssaTerminalAction::query()->whereNotNull('comment_code')->selectRaw('comment_code, count(*) as total')->groupBy('comment_code')->pluck('total', 'comment_code'),
-        ]);
-    }
-
     /**
-     * Add a preset comment or change one. A code never changes once made, so old entries keep
-     * their meaning; a comment no longer used is retired, not deleted.
+     * The terminal comment for what the form says so far. The form asks for it when it reaches
+     * the last step, so the wording lives in one place (VatssaTerminal::draftComment).
      */
-    public function saveComment(Request $request): RedirectResponse
+    public function draftComment(Request $request): JsonResponse
     {
-        Gate::authorize('vatssa.terminal.comments.manage');
+        Gate::authorize('vatssa.terminal.log');
 
-        $data = $request->validate([
-            'code' => ['required', 'string', 'max:20', 'regex:/^[A-Z0-9-]+$/'],
-            'label' => 'required|string|max:60',
-            'text' => 'required|string|max:1000',
-            'active' => 'boolean',
-        ], ['code.regex' => 'Codes use capitals, digits and dashes, like SSA-VT-017.']);
-
-        VatssaTerminalComment::updateOrCreate(['code' => $data['code']], [
-            'label' => $data['label'],
-            'text' => $data['text'],
-            'active' => (bool) ($data['active'] ?? false),
-            'updated_by' => Auth::id(),
-        ]);
-
-        return back()->withSuccess("Preset comment {$data['code']} saved.");
+        return response()->json(['text' => VatssaTerminal::draftComment($request->all())]);
     }
 }
