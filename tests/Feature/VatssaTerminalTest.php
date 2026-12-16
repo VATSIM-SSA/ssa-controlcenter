@@ -86,6 +86,20 @@ class VatssaTerminalTest extends TestCase
     }
 
     #[Test]
+    public function the_log_finds_part_of_a_cid_or_a_name(): void
+    {
+        foreach ([[1501234, 'Lucas Zappala'], [1749150, 'Thandi Mokoena'], [1800001, 'Pieter van Wyk']] as [$cid, $name]) {
+            VatssaTerminalQuery::create(['cid' => $cid, 'member_name' => $name, 'reason' => 'staff_check', 'opened_by' => $this->operator->id, 'opened_at' => now()]);
+        }
+        $see = fn (string $term) => $this->actingAs($this->operator)->get(route('vatssa.terminal.index', ['cid' => $term]))->assertOk();
+
+        $see('15')->assertSee('1501234')->assertSee('1749150')->assertDontSee('1800001');
+        $see('1800001')->assertSee('1800001')->assertDontSee('1501234');
+        $see('zapp')->assertSee('1501234')->assertDontSee('1749150');
+        $see('%')->assertDontSee('1501234'); // a wildcard is searched for, not obeyed
+    }
+
+    #[Test]
     public function the_log_pages_with_bootstrap_links(): void
     {
         foreach (range(1, 51) as $i) {
