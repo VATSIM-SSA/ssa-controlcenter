@@ -5,24 +5,25 @@
 @use('App\Services\VatssaTerminal')
 @php
     $oldActions = old('actions', []);
-    $otherActions = array_diff_key(VatssaTerminal::ACTIONS, ['comment' => true]);
+    $oldRating = old('rating', []);
 @endphp
 
 @section('header')
 @include('vatssa.terminal._style')
 <style>
-    .tl-step[hidden] { display: none !important; }
+    .tl-step[hidden], .tl-final[hidden] { display: none !important; }
     .tl-step .tl-summary { padding-top: .35rem; }
     .tl-step.is-active .tl-summary, .tl-step.is-done .tl-body { display: none; }
     .tl-step.is-done .tl-label { color: var(--bs-secondary-color); font-weight: 500; }
     .tl-change { font-size: .875rem; margin-left: .75rem; }
     .tl-next { margin-top: 1.1rem; }
+    .tl-hint { font-size: .875rem; color: var(--bs-secondary-color); }
     .tl-actions { max-width: 46rem; }
     .tl-arow { display: grid; grid-template-columns: 10.5rem 1fr 2rem; gap: .25rem 1rem; padding: .75rem 0; align-items: start; border-top: 1px solid var(--bs-border-color-translucent); }
     .tl-arow.is-first { border-top: 0; padding-top: .2rem; }
     .tl-aname { font-weight: 600; padding-top: .25rem; }
     .tl-remove { font-size: 1.25rem; line-height: 1; padding: .15rem .4rem; text-decoration: none; }
-    .tl-arow-empty { padding: .2rem 0 .5rem; }
+    .tl-error-toggle .btn { font-size: .875rem; }
     @media (max-width: 767.98px) { .tl-arow { grid-template-columns: 1fr 2rem; } }
 </style>
 @endsection
@@ -35,44 +36,43 @@
             <div class="alert alert-danger mt-3 mb-1">Check the fields marked below.</div>
         @endif
 
-        {{-- Step 1: who and when --}}
+        {{-- 1. Whose profile --}}
         <section class="tl-row tl-step" data-step="member">
-            <span class="tl-label">Profile</span>
+            <span class="tl-label">VATSIM ID</span>
             <div>
                 <div class="tl-summary"><span data-summary></span><a href="#" class="tl-change" data-change>Change</a></div>
                 <div class="tl-body">
-                    <div class="d-flex flex-wrap gap-3 align-items-start">
+                    <div class="d-flex flex-wrap gap-3 align-items-center">
                         <div>
-                            <label for="cid" class="form-label small text-secondary mb-1">VATSIM ID</label>
-                            <input id="cid" name="cid" inputmode="numeric" class="form-control @error('cid') is-invalid @enderror" style="width: 11rem" value="{{ old('cid', $cid) }}" required autofocus>
-                            @error('cid')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                            <div class="invalid-feedback">Six to eight digits.</div>
+                            <input id="cid" name="cid" inputmode="numeric" aria-label="VATSIM ID" class="form-control @error('cid') is-invalid @enderror" style="width: 11rem" value="{{ old('cid', $cid) }}" required autofocus>
+                            <div class="invalid-feedback">@error('cid'){{ $message }}@else Six to eight digits.@enderror</div>
                         </div>
-                        <div>
-                            <label for="opened_at" class="form-label small text-secondary mb-1">Opened (UTC)</label>
-                            <input id="opened_at" name="opened_at" type="datetime-local" class="form-control @error('opened_at') is-invalid @enderror" style="width: 15rem"
-                                   value="{{ old('opened_at', now()->format('Y-m-d\TH:i')) }}" max="{{ now()->addMinute()->format('Y-m-d\TH:i') }}" required>
-                            @error('opened_at')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                        </div>
-                        <div class="form-check" style="margin-top: 2.1rem">
+                        <div class="tl-error-toggle">
                             <input type="hidden" name="opened_in_error" value="0">
-                            <input class="form-check-input" type="checkbox" name="opened_in_error" value="1" id="opened_in_error" @checked(old('opened_in_error') === '1')>
-                            <label class="form-check-label" for="opened_in_error">Opened in error</label>
+                            <input type="checkbox" class="btn-check" name="opened_in_error" value="1" id="opened_in_error" autocomplete="off" @checked(old('opened_in_error') === '1')>
+                            <label class="btn btn-outline-secondary" for="opened_in_error">Opened in error</label>
                         </div>
                     </div>
-                    @if($memberName)<p class="text-secondary small mt-2">{{ $memberName }}</p>@endif
+                    @if($memberName)<p class="tl-hint mt-2 mb-0">{{ $memberName }}</p>@endif
+                    <p class="tl-hint mt-2 mb-0" data-when-line>Opened now ({{ now()->format('d/m/Y H:i') }}z). <a href="#" data-when-change>Change the time</a></p>
+                    <div class="mt-2" data-when-box @unless(old('opened_at') || $errors->has('opened_at')) hidden @endunless>
+                        <label for="opened_at" class="form-label small text-secondary mb-1">Opened at (UTC)</label>
+                        <input id="opened_at" name="opened_at" type="datetime-local" class="form-control @error('opened_at') is-invalid @enderror" style="width: 15rem"
+                               value="{{ old('opened_at') }}" max="{{ now()->addMinute()->format('Y-m-d\TH:i') }}">
+                        @error('opened_at')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    </div>
                     <button type="button" class="btn btn-primary tl-next" data-next>Continue</button>
                 </div>
             </div>
         </section>
 
-        {{-- Step 2: why --}}
+        {{-- 2. Why --}}
         <section class="tl-row tl-step" data-step="reason">
-            <span class="tl-label">Reason</span>
+            <span class="tl-label">Why</span>
             <div>
                 <div class="tl-summary"><span data-summary></span><a href="#" class="tl-change" data-change>Change</a></div>
                 <div class="tl-body">
-                    <div class="btn-group flex-wrap" role="group" aria-label="Reason">
+                    <div class="btn-group flex-wrap" role="group" aria-label="Why was the profile opened?">
                         @foreach(VatssaTerminal::REASONS as $key => $label)
                             <input type="radio" class="btn-check" name="reason" id="reason_{{ $key }}" value="{{ $key }}" autocomplete="off" @checked(old('reason', $reason) === $key) data-reason>
                             <label class="btn btn-outline-primary" for="reason_{{ $key }}">{{ $label }}</label>
@@ -83,72 +83,77 @@
             </div>
         </section>
 
-        {{-- Step 3: the details the reason needs --}}
+        {{-- 3. What the reason needs --}}
         <section class="tl-row tl-step" data-step="details">
             <span class="tl-label" data-details-title>Details</span>
             <div>
                 <div class="tl-summary"><span data-summary></span><a href="#" class="tl-change" data-change>Change</a></div>
                 <div class="tl-body">
-                    {{-- Rating update: copied into the Rating changed action --}}
                     <div data-show-reason="rating_update">
-                        <div class="d-flex flex-wrap gap-2 align-items-center">
-                            <select class="form-select" style="width: 7rem" aria-label="Rating before" data-rating="from">
-                                <option value="">From</option>
-                                @foreach($ratings as $rating)<option @selected(($oldActions['rating_change']['from'] ?? '') === $rating)>{{ $rating }}</option>@endforeach
-                            </select>
-                            <span class="text-secondary">→</span>
-                            <select class="form-select" style="width: 7rem" aria-label="Rating after" data-rating="to">
-                                <option value="">To</option>
-                                @foreach($ratings as $rating)<option @selected(($oldActions['rating_change']['to'] ?? '') === $rating)>{{ $rating }}</option>@endforeach
-                            </select>
-                            <div class="form-check ms-2 mb-0">
-                                <input class="form-check-input" type="checkbox" id="r_ft" data-rating="fast_track" @checked(($oldActions['rating_change']['fast_track'] ?? '') === '1')>
-                                <label class="form-check-label" for="r_ft">Fast track</label>
+                        <div class="d-flex flex-wrap gap-2 align-items-end">
+                            <div>
+                                <label class="form-label small text-secondary mb-1" for="rating_from">Current rating</label>
+                                <select id="rating_from" name="rating[from]" class="form-select @error('rating.to') is-invalid @enderror" style="width: 8rem">
+                                    <option value=""></option>
+                                    @foreach($ratings as $r)<option @selected(($oldRating['from'] ?? '') === $r)>{{ $r }}</option>@endforeach
+                                </select>
+                            </div>
+                            <span class="text-secondary pb-2">→</span>
+                            <div>
+                                <label class="form-label small text-secondary mb-1" for="rating_to">Changed to</label>
+                                <select id="rating_to" name="rating[to]" class="form-select @error('rating.to') is-invalid @enderror" style="width: 8rem">
+                                    <option value=""></option>
+                                    @foreach($ratings as $r)<option @selected(($oldRating['to'] ?? '') === $r)>{{ $r }}</option>@endforeach
+                                </select>
+                            </div>
+                            <div class="form-check ms-2 pb-2">
+                                <input type="hidden" name="rating[fast_track]" value="0">
+                                <input class="form-check-input" type="checkbox" name="rating[fast_track]" value="1" id="rating_ft" @checked(($oldRating['fast_track'] ?? '') === '1')>
+                                <label class="form-check-label" for="rating_ft">Fast track</label>
                             </div>
                         </div>
-                        <input inputmode="numeric" class="form-control mt-2" style="width: 15rem" placeholder="Requested by (VATSIM ID)" aria-label="Requested by" data-rating="requested_by" value="{{ $oldActions['rating_change']['requested_by'] ?? '' }}">
-                    </div>
-
-                    <div data-show-reason="other" style="max-width: 36rem">
-                        <input id="reason_other" name="reason_other" aria-label="Why was it opened?" class="form-control @error('reason_other') is-invalid @enderror" value="{{ old('reason_other') }}" maxlength="255" placeholder="Why was it opened?">
-                        @error('reason_other')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                        @error('rating.to')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
+                        <input name="rating[requested_by]" inputmode="numeric" aria-label="Requested by" class="form-control mt-2 @error('rating.requested_by') is-invalid @enderror" style="width: 16rem"
+                               placeholder="Requested by (VATSIM ID, optional)" value="{{ $oldRating['requested_by'] ?? '' }}">
+                        @error('rating.requested_by')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
 
                     <div data-show-reason="transfer_in">
-                        <span class="form-label small text-secondary d-block mb-1">Coming from</span>
-                        <div class="d-flex flex-wrap gap-2">
-                            <input id="previous_region" name="previous_region" aria-label="Previous region" class="form-control text-uppercase @error('previous_region') is-invalid @enderror" style="width: 7rem" value="{{ old('previous_region', 'EMEA') }}" maxlength="8" placeholder="Region">
-                            <input id="previous_division" name="previous_division" aria-label="Previous division" class="form-control text-uppercase @error('previous_division') is-invalid @enderror" style="width: 7rem" value="{{ old('previous_division') }}" maxlength="10" placeholder="Division">
-                            <input id="previous_subdivision" name="previous_subdivision" aria-label="Previous subdivision" class="form-control text-uppercase" style="width: 9rem" value="{{ old('previous_subdivision') }}" maxlength="10" placeholder="Subdivision">
+                        <div class="btn-group" role="group" aria-label="Transfer decision">
+                            <input type="radio" class="btn-check" name="decision" id="td_approved" value="approved" autocomplete="off" @checked(old('reason') === 'transfer_in' && old('decision') === 'approved') data-decision>
+                            <label class="btn btn-outline-success" for="td_approved">Accept</label>
+                            <input type="radio" class="btn-check" name="decision" id="td_denied" value="denied" autocomplete="off" @checked(old('reason') === 'transfer_in' && old('decision') === 'denied') data-decision>
+                            <label class="btn btn-outline-danger" for="td_denied">Deny</label>
                         </div>
-                        @error('previous_division')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
-                        <p class="text-warning mt-2 mb-0" id="notEmea" hidden>Not from EMEA. This is denied, referred to myVATSIM, and marked opened in error.</p>
+                        @if(old('reason') === 'transfer_in')@error('decision')<div class="text-danger small mt-1">{{ $message }}</div>@enderror @endif
 
-                        <div class="tl-sub" id="transferDecision">
-                            <span class="form-label small text-secondary d-block mb-1">Decision</span>
-                            <div class="btn-group" role="group" aria-label="Decision">
-                                <input type="radio" class="btn-check" name="decision" id="td_approved" value="approved" autocomplete="off" @checked(old('reason') === 'transfer_in' && old('decision') === 'approved') data-decision>
-                                <label class="btn btn-outline-success" for="td_approved">Approve</label>
-                                <input type="radio" class="btn-check" name="decision" id="td_denied" value="denied" autocomplete="off" @checked(old('reason') === 'transfer_in' && old('decision') === 'denied') data-decision>
-                                <label class="btn btn-outline-danger" for="td_denied">Deny</label>
+                        <div class="tl-sub" data-show-decision="approved">
+                            <span class="form-label small text-secondary d-block mb-1">From where</span>
+                            <div class="d-flex flex-wrap gap-2">
+                                <input id="previous_region" name="previous_region" aria-label="Region" class="form-control text-uppercase @error('previous_region') is-invalid @enderror" style="width: 7rem" value="{{ old('previous_region', 'EMEA') }}" maxlength="8" placeholder="Region">
+                                <input id="previous_division" name="previous_division" aria-label="Division" class="form-control text-uppercase @error('previous_division') is-invalid @enderror" style="width: 7rem" value="{{ old('previous_division') }}" maxlength="10" placeholder="Division">
+                                <input id="previous_subdivision" name="previous_subdivision" aria-label="Subdivision" class="form-control text-uppercase" style="width: 9rem" value="{{ old('previous_subdivision') }}" maxlength="10" placeholder="Subdivision">
                             </div>
-                            <div class="form-text">Approve means the email matches, the disciplinary history is acceptable, and you have done the transfer.</div>
-                            @if(old('reason') === 'transfer_in')@error('decision')<div class="text-danger small">{{ $message }}</div>@enderror @endif
-
-                            <div class="tl-sub" id="denyBox" style="max-width: 36rem">
-                                <select id="deny_reason" name="deny_reason" aria-label="Why denied?" class="form-select @error('deny_reason') is-invalid @enderror">
-                                    <option value="">Why denied?</option>
-                                    @foreach(VatssaTerminal::DENY_REASONS as $key => $label)
-                                        <option value="{{ $key }}" @selected(old('deny_reason') === $key)>{{ $label }}</option>
-                                    @endforeach
-                                </select>
-                                @error('deny_reason')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                                <textarea id="deny_other" name="deny_other" rows="2" class="form-control mt-2 @error('deny_other') is-invalid @enderror" maxlength="500" placeholder="The reason, as the member will read it in the email">{{ old('deny_other') }}</textarea>
-                                @error('deny_other')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                            </div>
+                            @error('previous_region')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
+                            @error('previous_division')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
+                            <p class="text-warning small mt-2 mb-0" id="notEmea" hidden>Outside EMEA. A region transfer is denied and referred to myVATSIM.</p>
+                            <span class="form-label small text-secondary d-block mb-1 mt-3">Changed to</span>
+                            <input id="division_to" name="division_to" aria-label="Changed to division" class="form-control text-uppercase" style="width: 7rem" value="{{ old('division_to', $owner) }}" maxlength="10">
                         </div>
 
-                        <div class="tl-sub" style="max-width: 36rem">
+                        <div class="tl-sub" data-show-decision="denied" style="max-width: 36rem">
+                            <label for="deny_reason" class="form-label small text-secondary mb-1">Why denied</label>
+                            <select id="deny_reason" name="deny_reason" class="form-select @error('deny_reason') is-invalid @enderror" data-deny>
+                                <option value=""></option>
+                                @foreach(VatssaTerminal::DENY_REASONS as $key => $label)
+                                    <option value="{{ $key }}" @selected(old('reason') === 'transfer_in' && old('deny_reason') === $key)>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                            @if(old('reason') === 'transfer_in')@error('deny_reason')<div class="invalid-feedback">{{ $message }}</div>@enderror @endif
+                            <textarea name="deny_other" rows="2" class="form-control mt-2 @error('deny_other') is-invalid @enderror" maxlength="500" placeholder="The reason, as the member will read it" data-deny-other>{{ old('reason') === 'transfer_in' ? old('deny_other') : '' }}</textarea>
+                        </div>
+
+                        <div class="tl-sub" style="max-width: 36rem" data-email-row>
                             <div class="form-check">
                                 <input type="hidden" name="send_email" value="0">
                                 <input class="form-check-input" type="checkbox" name="send_email" value="1" id="send_email" @checked(old('send_email', '1') === '1')>
@@ -163,14 +168,28 @@
                     </div>
 
                     <div data-show-reason="visiting">
-                        <div class="btn-group" role="group" aria-label="Visiting request">
+                        <div class="btn-group" role="group" aria-label="Visiting decision">
                             <input type="radio" class="btn-check" name="decision" id="vd_accepted" value="accepted" autocomplete="off" @checked(old('reason') === 'visiting' && old('decision') === 'accepted') data-decision>
-                            <label class="btn btn-outline-success" for="vd_accepted">Accepted</label>
+                            <label class="btn btn-outline-success" for="vd_accepted">Accept</label>
                             <input type="radio" class="btn-check" name="decision" id="vd_not_accepted" value="not_accepted" autocomplete="off" @checked(old('reason') === 'visiting' && old('decision') === 'not_accepted') data-decision>
-                            <label class="btn btn-outline-danger" for="vd_not_accepted">Not accepted</label>
+                            <label class="btn btn-outline-danger" for="vd_not_accepted">Deny</label>
                         </div>
-                        <div class="form-text">Not accepted means disciplinary history rules it out.</div>
-                        @if(old('reason') === 'visiting')@error('decision')<div class="text-danger small">{{ $message }}</div>@enderror @endif
+                        @if(old('reason') === 'visiting')@error('decision')<div class="text-danger small mt-1">{{ $message }}</div>@enderror @endif
+                        <div class="tl-sub" data-show-decision="not_accepted" style="max-width: 36rem">
+                            <label for="visit_deny_reason" class="form-label small text-secondary mb-1">Why denied</label>
+                            <select id="visit_deny_reason" name="deny_reason" class="form-select" data-deny>
+                                <option value=""></option>
+                                @foreach(VatssaTerminal::VISIT_DENY_REASONS as $key => $label)
+                                    <option value="{{ $key }}" @selected(old('reason') === 'visiting' && old('deny_reason') === $key)>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                            <textarea name="deny_other" rows="2" class="form-control mt-2" maxlength="500" placeholder="The reason" data-deny-other>{{ old('reason') === 'visiting' ? old('deny_other') : '' }}</textarea>
+                        </div>
+                    </div>
+
+                    <div data-show-reason="other" style="max-width: 36rem">
+                        <input id="reason_other" name="reason_other" aria-label="Why was it opened?" class="form-control @error('reason_other') is-invalid @enderror" value="{{ old('reason_other') }}" maxlength="255" placeholder="Why was it opened?">
+                        @error('reason_other')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
 
                     <div class="text-danger small mt-2" data-details-error hidden></div>
@@ -179,99 +198,88 @@
             </div>
         </section>
 
-        {{-- Step 4: what was done in the terminal, filled in from the reason --}}
-        <section class="tl-row tl-step" data-step="done">
-            <span class="tl-label">Done in the terminal</span>
-            <div>
-                <div class="tl-body">
+        {{-- 4. Further actions, the comment and notes --}}
+        <div class="tl-final" data-step="done">
+            <section class="tl-row">
+                <span class="tl-label">Further actions</span>
+                <div>
                     <div class="tl-actions" data-actions>
-                        {{-- One row per action. A row shows while its "on" value is 1; × takes it off, Add action puts it back. --}}
-                        @php($order = array_merge(['comment' => VatssaTerminal::ACTIONS['comment']], $otherActions))
-                        @foreach($order as $type => $spec)
+                        @foreach(VatssaTerminal::FURTHER_ACTIONS as $type)
+                            @php($spec = VatssaTerminal::ACTIONS[$type])
                             @php($row = $oldActions[$type] ?? [])
                             <div class="tl-arow" data-action="{{ $type }}" @if(($row['on'] ?? '') !== '1') hidden @endif>
                                 <input type="hidden" name="actions[{{ $type }}][on]" value="{{ ($row['on'] ?? '') === '1' ? '1' : '0' }}" data-on>
                                 <div class="tl-aname">
-                                    <span data-action-label>{{ $spec['label'] }}</span>
-                                    @unless($spec['used'])<div class="text-secondary small">Not normally used</div>@endunless
+                                    {{ $spec['label'] }}
+                                    @unless($spec['used'])<div class="text-secondary small fw-normal">Not normally used</div>@endunless
                                 </div>
-                                <div class="tl-afields">
-                                    @if($type === 'comment')
-                                        <textarea name="actions[comment][comment_text]" rows="3" aria-label="Comment text" class="form-control mt-2 @error('actions.comment.comment_text') is-invalid @enderror" maxlength="1000"
-                                                  placeholder="SSA | ..." data-comment-text>{{ $row['comment_text'] ?? '' }}</textarea>
-                                        @error('actions.comment.comment_text')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                                        <div class="d-flex align-items-center gap-3 mt-2">
-                                            <button type="button" class="btn btn-sm btn-primary" data-copy><i class="far fa-copy"></i> Copy comment</button>
-                                            <span class="small text-secondary" data-comment-state></span>
-                                            <button type="button" class="btn btn-sm btn-link p-0" data-redraft hidden>Use the written comment</button>
-                                        </div>
-                                    @endif
+                                <div>
                                     @if(in_array('from', $spec['fields'], true))
                                         <div class="d-flex gap-2 align-items-center flex-wrap">
                                             @foreach(['from' => 'From', 'to' => 'To'] as $field => $fieldLabel)
                                                 @if(! $loop->first)<span class="text-secondary">→</span>@endif
                                                 @if($type === 'rating_change')
-                                                    <select name="actions[{{ $type }}][{{ $field }}]" class="form-select form-select-sm @error("actions.$type.to") is-invalid @enderror" style="width: 6.5rem" aria-label="{{ $fieldLabel }}" data-field="{{ $type }}.{{ $field }}">
+                                                    <select name="actions[{{ $type }}][{{ $field }}]" class="form-select form-select-sm" style="width: 6.5rem" aria-label="{{ $fieldLabel }}">
                                                         <option value="">{{ $fieldLabel }}</option>
-                                                        @foreach($ratings as $rating)<option @selected(($row[$field] ?? '') === $rating)>{{ $rating }}</option>@endforeach
+                                                        @foreach($ratings as $r)<option @selected(($row[$field] ?? '') === $r)>{{ $r }}</option>@endforeach
                                                     </select>
                                                 @else
-                                                    <input name="actions[{{ $type }}][{{ $field }}]" class="form-control form-control-sm text-uppercase @error("actions.$type.to") is-invalid @enderror" style="width: 6.5rem" placeholder="{{ $fieldLabel }}"
-                                                           value="{{ $row[$field] ?? '' }}" maxlength="20" aria-label="{{ $fieldLabel }}" data-field="{{ $type }}.{{ $field }}">
+                                                    <input name="actions[{{ $type }}][{{ $field }}]" class="form-control form-control-sm text-uppercase" style="width: 6.5rem" placeholder="{{ $fieldLabel }}" value="{{ $row[$field] ?? '' }}" maxlength="20" aria-label="{{ $fieldLabel }}">
                                                 @endif
                                             @endforeach
-                                            @if(in_array('fast_track', $spec['fields'], true))
-                                                <div class="form-check mb-0 ms-2">
-                                                    <input class="form-check-input" type="checkbox" name="actions[{{ $type }}][fast_track]" value="1" id="a_ft" @checked(($row['fast_track'] ?? '') === '1') data-field="{{ $type }}.fast_track">
-                                                    <label class="form-check-label" for="a_ft">Fast track</label>
-                                                </div>
-                                            @endif
                                         </div>
                                         @error("actions.$type.to")<div class="text-danger small">{{ $message }}</div>@enderror
                                     @endif
-                                    @if(in_array('fast_track', $spec['fields'], true))
-                                        <input name="actions[{{ $type }}][requested_by]" inputmode="numeric" aria-label="Requested by" class="form-control form-control-sm mt-2 @error("actions.$type.requested_by") is-invalid @enderror" style="width: 14rem" placeholder="Requested by (VATSIM ID)" value="{{ $row['requested_by'] ?? '' }}" data-field="{{ $type }}.requested_by">
-                                        @error("actions.$type.requested_by")<div class="invalid-feedback">{{ $message }}</div>@enderror
-                                    @endif
                                     @php($noteRequired = ! $spec['used'] || $type === 'other')
-                                    @if($noteRequired || $type === 'referred_membership')
-                                        <input name="actions[{{ $type }}][note]" aria-label="Note" class="form-control form-control-sm {{ count($spec['fields']) ? 'mt-2' : '' }} @error("actions.$type.note") is-invalid @enderror" maxlength="500"
-                                               placeholder="{{ $noteRequired ? ($type === 'other' ? 'What did you do?' : 'Why? (required)') : 'Note (optional)' }}" value="{{ $row['note'] ?? '' }}">
-                                        @error("actions.$type.note")<div class="invalid-feedback">{{ $message }}</div>@enderror
-                                    @endif
+                                    <input name="actions[{{ $type }}][note]" aria-label="Note" class="form-control form-control-sm {{ count($spec['fields']) ? 'mt-2' : '' }} @error("actions.$type.note") is-invalid @enderror" maxlength="500"
+                                           placeholder="{{ $type === 'other' ? 'What did you do?' : ($noteRequired ? 'Why? (required)' : 'Note (optional)') }}" value="{{ $row['note'] ?? '' }}">
+                                    @error("actions.$type.note")<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                    @error("actions.$type.on")<div class="text-danger small">{{ $message }}</div>@enderror
                                 </div>
                                 <button type="button" class="btn btn-sm btn-link text-secondary tl-remove" aria-label="Remove {{ $spec['label'] }}" title="Remove" data-remove>&times;</button>
                             </div>
                         @endforeach
-                        <p class="text-secondary mb-0 tl-arow-empty" data-actions-empty>No actions. Add one if you did anything besides looking.</p>
                     </div>
-
-                    <div class="dropdown mt-2" data-add>
-                        <button type="button" class="btn btn-sm btn-outline-primary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i class="fas fa-plus"></i> Add action</button>
+                    <div class="dropdown">
+                        <button type="button" class="btn btn-sm btn-outline-primary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i class="fas fa-plus"></i> Add further actions done</button>
                         <ul class="dropdown-menu">
-                            @foreach($order as $type => $spec)
-                                @if($spec['used'])<li><button type="button" class="dropdown-item" data-add-type="{{ $type }}">{{ $spec['label'] }}</button></li>@endif
+                            @foreach(VatssaTerminal::FURTHER_ACTIONS as $type)
+                                @if(VatssaTerminal::ACTIONS[$type]['used'])<li><button type="button" class="dropdown-item" data-add-type="{{ $type }}">{{ VatssaTerminal::ACTIONS[$type]['label'] }}</button></li>@endif
                             @endforeach
                             <li><hr class="dropdown-divider"></li>
                             <li><h6 class="dropdown-header">Not normally used</h6></li>
-                            @foreach($order as $type => $spec)
-                                @unless($spec['used'])<li><button type="button" class="dropdown-item" data-add-type="{{ $type }}">{{ $spec['label'] }}</button></li>@endunless
+                            @foreach(VatssaTerminal::FURTHER_ACTIONS as $type)
+                                @unless(VatssaTerminal::ACTIONS[$type]['used'])<li><button type="button" class="dropdown-item" data-add-type="{{ $type }}">{{ VatssaTerminal::ACTIONS[$type]['label'] }}</button></li>@endunless
                             @endforeach
                         </ul>
                     </div>
+                </div>
+            </section>
 
-                    <div class="tl-sub" style="max-width: 40rem">
-                        <label for="notes" class="form-label">Notes</label>
-                        <textarea id="notes" name="notes" rows="2" class="form-control" maxlength="5000">{{ old('notes') }}</textarea>
+            <section class="tl-row">
+                <label for="comment" class="tl-label">Comment</label>
+                <div style="max-width: 40rem">
+                    <textarea id="comment" name="comment" rows="3" class="form-control @error('comment') is-invalid @enderror" maxlength="1000" placeholder="SSA - ..." data-comment>{{ old('comment') }}</textarea>
+                    @error('comment')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    <div class="d-flex align-items-center gap-3 mt-2">
+                        <button type="button" class="btn btn-primary btn-sm" data-copy><i class="far fa-copy"></i> Copy comment</button>
+                        <span class="tl-hint" data-comment-state></span>
+                        <button type="button" class="btn btn-sm btn-link p-0" data-redraft hidden>Use the written comment</button>
                     </div>
+                </div>
+            </section>
 
+            <section class="tl-row">
+                <label for="notes" class="tl-label">Notes</label>
+                <div style="max-width: 40rem">
+                    <textarea id="notes" name="notes" rows="2" class="form-control" maxlength="5000">{{ old('notes') }}</textarea>
                     <div class="d-flex gap-2 tl-next">
                         <button class="btn btn-success">Save</button>
                         <a href="{{ route('vatssa.terminal.index') }}" class="btn btn-link">Cancel</a>
                     </div>
                 </div>
-            </div>
-        </section>
+            </section>
+        </div>
     </div>
 </div>
 </form>
@@ -280,25 +288,22 @@
 (function () {
     var form = document.getElementById('terminalForm');
     var draftUrl = @json(route('vatssa.terminal.comment-draft'));
-    var drafted = '';
-    var owner = @json($owner);
     var reasonLabels = @json(VatssaTerminal::REASONS);
     var order = ['member', 'reason', 'details', 'done'];
     var steps = {};
     order.forEach(function (key) { steps[key] = form.querySelector('[data-step="' + key + '"]'); });
     var q = function (sel) { return form.querySelector(sel); };
     var region = q('#previous_region');
-    var lastSignature = null;
+    var drafted = '', lastSignature = null;
 
     function reason() { var r = q('[data-reason]:checked'); return r ? r.value : ''; }
     function hasDetails(r) { return r !== '' && r !== 'staff_check'; }
     function decision() { var d = q('[data-show-reason="' + reason() + '"] [data-decision]:checked'); return d ? d.value : ''; }
-    function notEmea() { return reason() === 'transfer_in' && region.value.trim() !== '' && region.value.trim().toUpperCase() !== 'EMEA'; }
-    function rating(f) { var el = q('[data-rating="' + f + '"]'); return el.type === 'checkbox' ? el.checked : el.value.trim(); }
+    function denyBox() { return q('[data-show-reason="' + reason() + '"] [data-deny]'); }
+    function notEmea() { return region.value.trim() !== '' && region.value.trim().toUpperCase() !== 'EMEA'; }
     function row(type) { return q('[data-action="' + type + '"]'); }
-    function isOn(type) { return row(type).querySelector('[data-on]').value === '1'; }
     function setOn(type, on) { row(type).querySelector('[data-on]').value = on ? '1' : '0'; }
-    function field(name) { return q('[data-field="' + name + '"]'); }
+    function isOn(type) { return row(type).querySelector('[data-on]').value === '1'; }
 
     function go(target) {
         var reached = false;
@@ -310,111 +315,92 @@
             el.hidden = reached || skip;
             if (!reached) { el.classList.add('is-done'); }
         });
-        if (target === 'done') { fillActions(); }
         refresh();
         summaries();
-        var first = steps[target].querySelector('.tl-body input:not([type=hidden]):not([disabled]), .tl-body select:not([disabled])');
-        if (first && target !== 'reason') { first.focus({ preventScroll: true }); }
+        if (target === 'done') { draft(); }
     }
 
     function summaries() {
-        steps.member.querySelector('[data-summary]').textContent = q('#cid').value.trim() + ' · ' + q('#opened_at').value.replace('T', ' ')
-            + (q('#opened_in_error').checked ? ' · opened in error' : '');
+        var when = q('#opened_at').value ? q('#opened_at').value.replace('T', ' ') + 'z' : 'now';
+        steps.member.querySelector('[data-summary]').textContent = q('#cid').value.trim() + ' · opened ' + when + (q('#opened_in_error').checked ? ' · opened in error' : '');
         steps.reason.querySelector('[data-summary]').textContent = reasonLabels[reason()] || '';
-        var r = reason(), text = '';
-        if (r === 'rating_update') { text = rating('from') + ' → ' + rating('to') + (rating('fast_track') ? ', fast track' : ''); }
+        var r = reason(), text = '', d = decision(), deny = denyBox();
+        var why = deny && deny.value ? ', ' + deny.selectedOptions[0].text.toLowerCase() : '';
+        if (r === 'rating_update') { text = q('#rating_from').value + ' → ' + q('#rating_to').value + (q('#rating_ft').checked ? ', fast track' : ''); }
+        if (r === 'transfer_in') { text = d === 'approved' ? 'Accepted, ' + [region.value, q('#previous_division').value].filter(Boolean).join(' / ').toUpperCase() + ' → ' + q('#division_to').value.toUpperCase() : 'Denied' + why; }
+        if (r === 'visiting') { text = d === 'accepted' ? 'Accepted' : 'Denied' + why; }
         if (r === 'other') { text = q('#reason_other').value; }
-        if (r === 'transfer_in') {
-            var from = [region.value, q('#previous_division').value].filter(Boolean).join(' / ').toUpperCase();
-            var deny = q('#deny_reason').selectedOptions[0];
-            text = from + ' · ' + (notEmea() ? 'denied, not from EMEA' : (decision() === 'approved' ? 'approved' : 'denied, ' + (deny ? deny.text.toLowerCase() : '')));
-        }
-        if (r === 'visiting') { text = decision() === 'accepted' ? 'Accepted' : 'Not accepted'; }
         steps.details.querySelector('[data-summary]').textContent = text;
-        steps.details.querySelector('[data-details-title]').textContent = { rating_update: 'Rating', transfer_in: 'Transfer', visiting: 'Visiting request', other: 'Why' }[r] || 'Details';
+        steps.details.querySelector('[data-details-title]').textContent = { rating_update: 'Rating', transfer_in: 'Transfer', visiting: 'Visiting', other: 'Why, exactly' }[r] || 'Details';
     }
 
     function detailsError() {
-        var r = reason();
-        if (r === 'rating_update' && (!rating('from') || !rating('to') || rating('from') === rating('to'))) { return 'Pick the rating before and after.'; }
+        var r = reason(), d = decision(), deny = denyBox();
+        if (r === 'rating_update' && (!q('#rating_from').value || !q('#rating_to').value || q('#rating_from').value === q('#rating_to').value)) { return 'Pick the current rating and the new one.'; }
         if (r === 'other' && !q('#reason_other').value.trim()) { return 'Say why the profile was opened.'; }
-        if (r === 'transfer_in') {
-            if (!region.value.trim() || !q('#previous_division').value.trim()) { return 'Give the region and division they are coming from.'; }
-            if (!notEmea() && !decision()) { return 'Approve or deny the transfer.'; }
-            if (!notEmea() && decision() === 'denied' && !q('#deny_reason').value) { return 'Say why it was denied.'; }
-            if (!notEmea() && q('#deny_reason').value === 'other' && decision() === 'denied' && !q('#deny_other').value.trim()) { return 'Write the reason for the email.'; }
-            if (q('#send_email').checked && !q('#email').value.trim()) { return 'Give the address the request came from, or untick the email.'; }
+        if ((r === 'transfer_in' || r === 'visiting') && !d) { return 'Accept or deny.'; }
+        if (r === 'transfer_in' && d === 'approved') {
+            if (!region.value.trim() || !q('#previous_division').value.trim()) { return 'Give the region and division they came from.'; }
+            if (notEmea()) { return 'Outside EMEA: deny it as a region transfer.'; }
         }
-        if (r === 'visiting' && !decision()) { return 'Accepted or not accepted?'; }
+        if (deny && !deny.closest('[hidden]') && !deny.value) { return 'Say why it was denied.'; }
+        if (deny && !deny.closest('[hidden]') && deny.value === 'other' && !deny.parentNode.querySelector('[data-deny-other]').value.trim()) { return 'Write the reason.'; }
+        if (r === 'transfer_in' && q('#send_email').checked && !q('#email').value.trim()) { return 'Give the address the request came from, or untick the email.'; }
         return '';
     }
 
-    // The actions the reason implies. Rebuilt only when the earlier steps change, so actions
-    // added or removed by hand survive going back and forth.
-    function fillActions() {
-        var r = reason(), d = notEmea() ? 'denied' : decision();
-        var sig = [r, d, q('#deny_reason').value, rating('from'), rating('to'), rating('fast_track'), rating('requested_by'), q('#previous_division').value].join('|');
+    // The comment is written on the server from the form, so its wording lives in one place.
+    // Rewritten only when the earlier steps changed, and never over words the operator changed.
+    function draft() {
+        var box = q('[data-comment]');
+        var data = new FormData(form);
+        var sig = JSON.stringify(Array.from(data.entries()).filter(function (e) { return !/^(actions|comment|notes|_token)/.test(e[0]); }));
         if (sig === lastSignature) { return; }
         lastSignature = sig;
-
-        form.querySelectorAll('[data-action]').forEach(function (r) { r.querySelector('[data-on]').value = '0'; });
-        setOn('comment', true);
-        if (r === 'rating_update') {
-            setOn('rating_change', true);
-            field('rating_change.from').value = rating('from');
-            field('rating_change.to').value = rating('to');
-            field('rating_change.fast_track').checked = rating('fast_track');
-            field('rating_change.requested_by').value = rating('requested_by');
-        } else if (r === 'transfer_in' && d === 'approved') {
-            setOn('division_change', true);
-            field('division_change.from').value = q('#previous_division').value.toUpperCase();
-            field('division_change.to').value = owner;
-        }
-        refresh(); // switches the new rows' fields on, so the draft request carries them
-        draft();
-    }
-
-    // The comment is written on the server from the form so far, so its wording lives in one place.
-    function draft() {
-        var box = q('[data-comment-text]');
-        var data = new FormData(form);
         fetch(draftUrl, { method: 'POST', body: data, headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
             .then(function (res) { return res.ok ? res.json() : { text: '' }; })
-            .then(function (json) { drafted = json.text || ''; box.value = drafted; refresh(); })
-            .catch(function () { refresh(); });
+            .then(function (json) {
+                var reworded = box.value.trim() !== '' && box.value.trim() !== drafted.trim();
+                drafted = json.text || '';
+                if (!reworded) { box.value = drafted; }
+                refresh();
+            });
     }
 
     function refresh() {
-        var r = reason();
+        var r = reason(), d = decision();
         form.querySelectorAll('[data-show-reason]').forEach(function (box) {
             var on = box.getAttribute('data-show-reason') === r;
             box.hidden = !on;
             box.querySelectorAll('input, select, textarea').forEach(function (el) { el.disabled = !on; });
         });
-        q('#notEmea').hidden = !notEmea();
-        q('#transferDecision').hidden = notEmea();
-        var td = q('#transferDecision [data-decision]:checked');
-        q('#denyBox').hidden = !(td && td.value === 'denied');
-        q('#deny_other').hidden = q('#deny_reason').value !== 'other';
+        form.querySelectorAll('[data-show-decision]').forEach(function (box) {
+            var on = !box.closest('[data-show-reason]').hidden && box.getAttribute('data-show-decision') === d;
+            box.hidden = !on;
+            box.querySelectorAll('input, select, textarea').forEach(function (el) { el.disabled = !on; });
+        });
+        form.querySelectorAll('[data-deny]').forEach(function (sel) { sel.parentNode.querySelector('[data-deny-other]').hidden = sel.value !== 'other'; });
+        q('#notEmea').hidden = !(r === 'transfer_in' && d === 'approved' && notEmea());
+        q('[data-email-row]').hidden = !d;
         q('#emailBox').hidden = !q('#send_email').checked;
+        q('[data-when-line]').hidden = !q('[data-when-box]').hidden;
 
-        // Each action row shows while it is on; its fields go with it.
-        var first = true, any = false;
+        // Further actions: a row shows while it is on. The reason's own change is not offered again.
+        var taken = r === 'rating_update' ? 'rating_change' : (r === 'transfer_in' && d === 'approved' ? 'division_change' : null);
+        if (taken && isOn(taken)) { setOn(taken, false); }
+        var first = true;
         form.querySelectorAll('[data-action]').forEach(function (box) {
-            var on = box.querySelector('[data-on]').value === '1';
+            var type = box.getAttribute('data-action'), on = isOn(type);
             box.hidden = !on;
             box.classList.toggle('is-first', on && first);
-            if (on) { first = false; any = true; }
-            box.querySelectorAll('input:not([data-on]), select, textarea').forEach(function (el) { el.disabled = !on; });
-            var item = q('[data-add-type="' + box.getAttribute('data-action') + '"]');
-            if (item) { item.closest('li').hidden = on; }
+            if (on) { first = false; }
+            box.querySelectorAll('input:not([data-on]), select').forEach(function (el) { el.disabled = !on; });
+            var item = q('[data-add-type="' + type + '"]');
+            if (item) { item.closest('li').hidden = on || type === taken; }
         });
-        q('[data-actions-empty]').hidden = any;
 
-        // The comment: written from the reason, the operator may change the words.
-        var text = q('[data-comment-text]').value.trim();
-        var state = q('[data-comment-state]');
-        state.textContent = text === '' ? '' : (text === drafted.trim() ? 'Written from what you entered' : 'Your wording');
+        var text = q('[data-comment]').value.trim();
+        q('[data-comment-state]').textContent = text === '' ? '' : (text === drafted.trim() ? 'Written from what you entered' : 'Your wording');
         q('[data-redraft]').hidden = drafted === '' || text === drafted.trim();
         q('[data-copy]').disabled = text === '';
     }
@@ -429,8 +415,7 @@
                 if (ok) { go(reason() ? (hasDetails(reason()) ? 'details' : 'done') : 'reason'); }
             }
             if (step === 'details') {
-                var err = detailsError();
-                var box = q('[data-details-error]');
+                var err = detailsError(), box = q('[data-details-error]');
                 box.textContent = err;
                 box.hidden = !err;
                 if (!err) { go('done'); }
@@ -438,7 +423,8 @@
         }
         var change = e.target.closest('[data-change]');
         if (change) { e.preventDefault(); go(change.closest('[data-step]').getAttribute('data-step')); }
-        if (e.target.closest('[data-redraft]')) { q('[data-comment-text]').value = drafted; refresh(); }
+        if (e.target.closest('[data-when-change]')) { e.preventDefault(); q('[data-when-box]').hidden = false; q('#opened_at').focus(); refresh(); }
+        if (e.target.closest('[data-redraft]')) { q('[data-comment]').value = drafted; refresh(); }
         var remove = e.target.closest('[data-remove]');
         if (remove) { setOn(remove.closest('[data-action]').getAttribute('data-action'), false); refresh(); }
         var add = e.target.closest('[data-add-type]');
@@ -446,23 +432,21 @@
             var type = add.getAttribute('data-add-type');
             setOn(type, true);
             refresh();
-            var focus = row(type).querySelector('select, input:not([type=hidden]), textarea');
+            var focus = row(type).querySelector('select, input:not([type=hidden])');
             if (focus) { focus.focus(); }
         }
     });
 
     form.addEventListener('change', function (e) {
         if (e.target.matches('[data-reason]')) { go(hasDetails(reason()) ? 'details' : 'done'); return; }
+        if (e.target === q('#opened_in_error') && steps.done.classList.contains('is-active')) { lastSignature = null; draft(); }
         refresh();
     });
-    form.addEventListener('input', function (e) {
-        if (e.target === region || e.target.matches('[data-comment-text]')) { refresh(); }
-    });
+    form.addEventListener('input', function (e) { if (e.target === region || e.target.matches('[data-comment]')) { refresh(); } });
     q('#cid').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); steps.member.querySelector('[data-next]').click(); } });
 
     q('[data-copy]').addEventListener('click', function (e) {
-        var text = q('[data-comment-text]').value.trim();
-        var button = e.currentTarget;
+        var text = q('[data-comment]').value.trim(), button = e.currentTarget;
         if (!text || !navigator.clipboard) { return; }
         navigator.clipboard.writeText(text).then(function () {
             button.innerHTML = '<i class="fas fa-check"></i> Copied';
@@ -472,7 +456,7 @@
 
     // After a failed save, open every step so each error is in view.
     if (form.getAttribute('data-has-errors') === '1') {
-        lastSignature = 'kept';
+        drafted = q('[data-comment]').value;
         order.forEach(function (key) { steps[key].hidden = key === 'details' && !hasDetails(reason()); steps[key].classList.add('is-active'); });
         refresh();
     } else {

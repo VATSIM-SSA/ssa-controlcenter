@@ -47,6 +47,12 @@
                                 <dd class="col-sm-9">{{ $query->email_sent_at ? 'Sent ' . $query->email_sent_at->toEuropeanDateTime() : 'Not sent from CC' }}</dd>
                             </dl>
                         @endif
+                        @if($query->reason === 'visiting' && $query->decision === 'not_accepted')
+                            <dl class="row small mt-2 mb-0">
+                                <dt class="col-sm-3 fw-normal text-secondary">Why denied</dt>
+                                <dd class="col-sm-9">{{ VatssaTerminal::VISIT_DENY_REASONS[$query->deny_reason] ?? 'Not recorded' }}@if($query->deny_other): {{ $query->deny_other }}@endif</dd>
+                            </dl>
+                        @endif
                     </div>
                 </div>
                 <div class="tl-row">

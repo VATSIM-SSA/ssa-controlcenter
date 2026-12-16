@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Helpers\VatsimRating;
 use App\Mail\VatssaTerminalOutcomeMail;
 use App\Models\User;
-use App\Models\VatssaTerminalComment;
 use App\Models\VatssaTerminalQuery;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
@@ -28,31 +27,38 @@ use Throwable;
 class VatssaTerminal
 {
     public const REASONS = [
-        'rating_update' => 'Rating update',
-        'transfer_in' => 'Transfer in',
-        'visiting' => 'Visiting check',
-        'staff_check' => 'Staff check',
+        'rating_update' => 'Rating upgrade',
+        'transfer_in' => 'Transfer request',
+        'visiting' => 'Visiting request',
+        'staff_check' => 'Staff eligibility check',
         'other' => 'Other',
     ];
 
     public const DECISIONS = [
-        'transfer_in' => ['approved' => 'Approved', 'denied' => 'Denied'],
-        'visiting' => ['accepted' => 'Accepted', 'not_accepted' => 'Not accepted'],
+        'transfer_in' => ['approved' => 'Accepted', 'denied' => 'Denied'],
+        'visiting' => ['accepted' => 'Accepted', 'not_accepted' => 'Denied'],
     ];
 
+    /** Why a request was denied, per reason. */
     public const DENY_REASONS = [
-        'not_emea' => 'Not from EMEA / region transfer',
-        'email_mismatch' => 'Email does not match',
+        'not_emea' => 'Region transfer (outside EMEA)',
+        'email_mismatch' => 'Email does not match the account',
+        'disciplinary' => 'Disciplinary history',
+        'other' => 'Other',
+    ];
+
+    public const VISIT_DENY_REASONS = [
         'disciplinary' => 'Disciplinary history',
         'other' => 'Other',
     ];
 
     /**
-     * What a profile open can do. `used` false: VATSSA does not normally do it, so it is shown
-     * greyed out and needs a note. `fields`: what the form asks for besides the note.
+     * What can be recorded as done in the terminal. The reason's own change (the rating, the
+     * division) and the comment are recorded from their own fields; the rest are further actions
+     * added by hand. `used` false: VATSSA does not normally do it, so it needs a note.
      */
     public const ACTIONS = [
-        'comment' => ['label' => 'Comment added', 'used' => true, 'fields' => ['comment_code']],
+        'comment' => ['label' => 'Comment added', 'used' => true, 'fields' => []],
         'rating_change' => ['label' => 'Rating changed', 'used' => true, 'fields' => ['from', 'to', 'fast_track', 'requested_by']],
         'division_change' => ['label' => 'Division changed', 'used' => true, 'fields' => ['from', 'to']],
         'referred_membership' => ['label' => 'Referred to Membership', 'used' => true, 'fields' => []],
@@ -61,6 +67,9 @@ class VatssaTerminal
         'referred_pilot_training' => ['label' => 'Referred to Pilot Training', 'used' => false, 'fields' => []],
         'dupe_check' => ['label' => 'Dupe check', 'used' => false, 'fields' => []],
     ];
+
+    /** Actions that only come from "Add further actions". */
+    public const FURTHER_ACTIONS = ['rating_change', 'division_change', 'referred_membership', 'other', 'subdivision_change', 'referred_pilot_training', 'dupe_check'];
 
     /** The paragraph each deny reason puts into the unsuccessful email. */
     public const DENY_EMAIL_TEXT = [
@@ -72,24 +81,42 @@ class VatssaTerminal
     public const REGION = 'EMEA';
 
     /** Every terminal comment starts with this. */
-    public const COMMENT_PREFIX = 'SSA | ';
+    public const COMMENT_PREFIX = 'SSA - ';
 
     /** Ratings a member trains for; a move up between two of these is a normal upgrade. */
     private const TRAINED = ['OBS', 'S1', 'S2', 'S3', 'C1'];
 
+    /** Why a request was denied, as the terminal comment says it. Read by VATSIM Membership, who cannot see CC. */
+    private const DENY_COMMENT = [
+        'not_emea' => 'the request is a region transfer and must be made through myVATSIM',
+        'disciplinary' => 'disciplinary history in the last 12 months (TVCP 5.4)',
+        'email_mismatch' => 'the request did not come from the email address on the account',
+    ];
+
     /**
      * The comment to add in the terminal, written from what the form says. The operator can
-     * change the words before copying it; the log keeps whatever was finally added.
+     * change the words before copying it; the log keeps the words added.
      *
      * @param  array<string, mixed>  $input  the form, as posted
      */
     public static function draftComment(array $input): string
     {
+        if (filter_var($input['opened_in_error'] ?? false, FILTER_VALIDATE_BOOL)) {
+            return self::COMMENT_PREFIX . 'Profile opened in error.';
+        }
         $reason = (string) ($input['reason'] ?? '');
-        $rating = $input['actions']['rating_change'] ?? [];
-        $region = strtoupper(trim((string) ($input['previous_region'] ?? '')));
+        $rating = is_array($input['rating'] ?? null) ? $input['rating'] : [];
         $division = strtoupper(trim((string) ($input['previous_division'] ?? '')));
-        $from = $division !== '' ? " from {$division}" : '';
+        $to = strtoupper(trim((string) ($input['division_to'] ?? ''))) ?: (string) config('app.owner_code');
+        $toName = $to === config('app.owner_code') ? 'VATSSA' : $to;
+        $denyWhy = function (array $input): string {
+            $why = ($input['deny_reason'] ?? '') === 'other'
+                ? rtrim(trim((string) ($input['deny_other'] ?? '')), '.')
+                : (self::DENY_COMMENT[$input['deny_reason'] ?? ''] ?? '');
+
+            return $why === '' ? '.' : ": {$why}.";
+        };
+        $informed = filter_var($input['send_email'] ?? false, FILTER_VALIDATE_BOOL) ? ' Member informed by email.' : '';
 
         $text = match ($reason) {
             'rating_update' => self::ratingSentence(
@@ -97,22 +124,13 @@ class VatssaTerminal
                 strtoupper(trim((string) ($rating['to'] ?? ''))),
                 filter_var($rating['fast_track'] ?? false, FILTER_VALIDATE_BOOL),
             ),
-            'transfer_in' => match (true) {
-                $region !== '' && $region !== self::REGION => "Transfer request{$from} ({$region}) not handled by the division: outside EMEA, referred to myVATSIM.",
-                ($input['decision'] ?? '') === 'approved' => "Transfer in{$from} approved. Division changed to " . config('app.owner_code') . '.',
-                // Read by VATSIM Membership too, who cannot see CC: the comment must stand on its own.
-                default => "Transfer in{$from} denied" . match ($input['deny_reason'] ?? '') {
-                    'not_emea' => ': region transfer, to be requested through myVATSIM.',
-                    'disciplinary' => ': disciplinary history in the last 12 months (TVCP 5.4).',
-                    'email_mismatch' => ': request not sent from the email address on the account.',
-                    'other' => ': ' . rtrim(trim((string) ($input['deny_other'] ?? '')), '.') . '.',
-                    default => '.',
-                } . ' Member informed.',
-            },
+            'transfer_in' => ($input['decision'] ?? '') === 'approved'
+                ? 'User division changed ' . ($division !== '' ? "from {$division} " : '') . "to {$toName} after a written request by email." . $informed
+                : 'User requested a transfer to VATSSA but was denied' . $denyWhy($input) . $informed,
             'visiting' => ($input['decision'] ?? '') === 'accepted'
-                ? 'Visiting controller check: no disciplinary history against the request. Accepted.'
-                : 'Visiting controller check: disciplinary history rules out the request. Not accepted.',
-            'staff_check' => 'Staff eligibility check for a staff application.',
+                ? 'User requested to visit VATSSA. Accepted.'
+                : 'User requested to visit VATSSA but was denied' . $denyWhy($input),
+            'staff_check' => 'Profile checked for staff eligibility.',
             'other' => 'Profile accessed: ' . rtrim(trim((string) ($input['reason_other'] ?? '')), '.') . '.',
             default => '',
         };
@@ -128,15 +146,13 @@ class VatssaTerminal
         $fromIndex = array_search($from, self::TRAINED, true);
         $toIndex = array_search($to, self::TRAINED, true);
 
-        return match (true) {
-            $fastTrack => "Rating upgraded from {$from} to {$to} under the Fast Track Path Policy.",
-            $fromIndex !== false && $toIndex !== false && $toIndex > $fromIndex => "Rating upgraded from {$from} to {$to} after passing the theory exam, mentor sessions and "
-                . ($to === 'S1' ? 'checkride.' : 'Controller Practical Test (CPT).'),
-            in_array($to, ['I1', 'I3'], true) && ! in_array($from, ['I1', 'I3'], true) => "Instructor rating {$to} granted (from {$from}): member is an ATC Training Instructor.",
-            in_array($from, ['I1', 'I3'], true) && ! in_array($to, ['I1', 'I3'], true) => "Instructor rating {$from} removed: no longer an active member of the ATC Training Team. Returned to {$to}.",
-            $from === 'C1' && $to === 'C3' => 'Rating upgraded from C1 to C3 by the Division Director for contribution to the division.',
-            $from === 'I1' && $to === 'I3' => 'Rating upgraded from I1 to I3 by the Division Director for contribution to the division.',
-            default => "Rating changed from {$from} to {$to}.",
+        return "Rating changed from {$from} to {$to}" . match (true) {
+            $fastTrack => ' under the Fast Track Path Policy.',
+            $fromIndex !== false && $toIndex !== false && $toIndex > $fromIndex => ' after a successful ' . ($to === 'S1' ? 'checkride' : 'CPT') . ', theory exam and mentoring sessions.',
+            in_array($to, ['I1', 'I3'], true) && ! in_array($from, ['I1', 'I3'], true) => ': member appointed as an ATC Training Instructor.',
+            in_array($from, ['I1', 'I3'], true) && ! in_array($to, ['I1', 'I3'], true) => ': member no longer on the ATC Training Team.',
+            ($from === 'C1' && $to === 'C3') || ($from === 'I1' && $to === 'I3') => ' by the Division Director in recognition of contribution to the division.',
+            default => '.',
         };
     }
 
@@ -157,6 +173,7 @@ class VatssaTerminal
     public function store(array $input, User $opener): array
     {
         $owner = (string) config('app.owner_code');
+        $ratings = self::ratings();
         $data = Validator::make($input, [
             'cid' => 'required|integer|between:800000,99999999',
             'member_name' => 'nullable|string|max:120',
@@ -165,14 +182,17 @@ class VatssaTerminal
             'opened_in_error' => 'boolean',
             'opened_at' => 'nullable|date|before_or_equal:now',
             'notes' => 'nullable|string|max:5000',
-            'previous_region' => 'required_if:reason,transfer_in|nullable|string|max:8',
-            'previous_division' => 'required_if:reason,transfer_in|nullable|string|max:10',
+            'rating' => 'nullable|array',
+            'previous_region' => 'nullable|string|max:8',
+            'previous_division' => 'nullable|string|max:10',
             'previous_subdivision' => 'nullable|string|max:10',
+            'division_to' => 'nullable|string|max:10',
             'decision' => 'nullable|string',
             'deny_reason' => 'nullable|string',
             'deny_other' => 'nullable|string|max:500',
             'send_email' => 'boolean',
             'email' => 'nullable|email|max:255',
+            'comment' => 'nullable|string|max:1000',
             'actions' => 'nullable|array',
         ], [
             'reason_other.required_if' => 'Say why the profile was opened.',
@@ -180,6 +200,8 @@ class VatssaTerminal
 
         $reason = $data['reason'];
         $errors = [];
+        $auto = [];
+        $up = fn ($v) => ($v = strtoupper(trim((string) $v))) === '' ? null : $v;
         $query = [
             'cid' => (int) $data['cid'],
             'member_name' => trim((string) ($data['member_name'] ?? '')) ?: User::find((int) $data['cid'])?->name,
@@ -194,51 +216,60 @@ class VatssaTerminal
             'previous_region' => null, 'previous_division' => null, 'previous_subdivision' => null,
         ];
 
-        if ($reason === 'transfer_in') {
-            $query['previous_region'] = strtoupper(trim((string) $data['previous_region']));
-            $query['previous_division'] = strtoupper(trim((string) $data['previous_division']));
-            $query['previous_subdivision'] = isset($data['previous_subdivision']) && trim($data['previous_subdivision']) !== '' ? strtoupper(trim($data['previous_subdivision'])) : null;
+        // The reason's own change becomes its action.
+        if ($reason === 'rating_update') {
+            $rating = $data['rating'] ?? [];
+            $from = $up($rating['from'] ?? '');
+            $to = $up($rating['to'] ?? '');
+            if (! in_array($from, $ratings, true) || ! in_array($to, $ratings, true) || $from === $to) {
+                $errors['rating.to'] = 'Pick the current rating and the new one; they must differ.';
+            }
+            $requested = trim((string) ($rating['requested_by'] ?? ''));
+            if ($requested !== '' && (! ctype_digit($requested) || (int) $requested < 800000 || (int) $requested > 99999999)) {
+                $errors['rating.requested_by'] = 'Requested by is a VATSIM ID.';
+            }
+            $auto['rating_change'] = ['type' => 'rating_change', 'from_value' => $from, 'to_value' => $to,
+                'fast_track' => filter_var($rating['fast_track'] ?? false, FILTER_VALIDATE_BOOL), 'requested_by' => $requested === '' ? null : (int) $requested];
+        }
 
-            if ($query['previous_region'] !== self::REGION) {
-                // Not ours to decide: denied, referred to myVATSIM, and the open was a mistake.
-                $query['decision'] = 'denied';
-                $query['deny_reason'] = 'not_emea';
-                $query['opened_in_error'] = true;
-            } else {
-                $query['decision'] = $data['decision'] ?? null;
-                if (! array_key_exists((string) $query['decision'], self::DECISIONS['transfer_in'])) {
-                    $errors['decision'] = 'Approve or deny the transfer.';
-                } elseif ($query['decision'] === 'denied') {
-                    $query['deny_reason'] = $data['deny_reason'] ?? null;
-                    if (! array_key_exists((string) $query['deny_reason'], self::DENY_REASONS)) {
-                        $errors['deny_reason'] = 'Say why the transfer was denied.';
-                    } elseif ($query['deny_reason'] === 'other') {
-                        $query['deny_other'] = trim((string) ($data['deny_other'] ?? '')) ?: null;
-                        if ($query['deny_other'] === null) {
-                            $errors['deny_other'] = 'Write the reason. It goes into the email to the member.';
-                        }
-                    }
+        if ($reason === 'transfer_in') {
+            $query['decision'] = $data['decision'] ?? null;
+            $query['previous_region'] = $up($data['previous_region'] ?? '');
+            $query['previous_division'] = $up($data['previous_division'] ?? '');
+            $query['previous_subdivision'] = $up($data['previous_subdivision'] ?? '');
+            if (! array_key_exists((string) $query['decision'], self::DECISIONS['transfer_in'])) {
+                $errors['decision'] = 'Accept or deny the transfer.';
+            } elseif ($query['decision'] === 'approved') {
+                if (! $query['previous_region'] || ! $query['previous_division']) {
+                    $errors['previous_division'] = 'Give the region and division they came from.';
+                } elseif ($query['previous_region'] !== self::REGION) {
+                    $errors['previous_region'] = 'Outside EMEA: deny it as a region transfer.';
                 }
+                $auto['division_change'] = ['type' => 'division_change', 'from_value' => $query['previous_division'], 'to_value' => $up($data['division_to'] ?? '') ?? $owner];
+            } else {
+                $this->denyReason($data, $query, self::DENY_REASONS, $errors);
             }
         } elseif ($reason === 'visiting') {
             $query['decision'] = $data['decision'] ?? null;
             if (! array_key_exists((string) $query['decision'], self::DECISIONS['visiting'])) {
-                $errors['decision'] = 'Say whether the visiting request is accepted.';
+                $errors['decision'] = 'Accept or deny the visiting request.';
+            } elseif ($query['decision'] === 'not_accepted') {
+                $this->denyReason($data, $query, self::VISIT_DENY_REASONS, $errors);
             }
         }
 
-        $actions = $this->actions($data['actions'] ?? [], $errors);
+        $actions = $auto + $this->actions($data['actions'] ?? [], $errors, array_keys($auto));
 
-        // An approved transfer is done in the terminal: the division change is part of it.
-        if ($reason === 'transfer_in' && $query['decision'] === 'approved' && ! isset($actions['division_change'])) {
-            $actions['division_change'] = ['type' => 'division_change', 'from_value' => $query['previous_division'], 'to_value' => $owner];
+        $comment = trim((string) ($data['comment'] ?? ''));
+        if ($comment !== '') {
+            $actions['comment'] = ['type' => 'comment', 'comment_text' => $comment];
         }
 
         $email = null;
         if ($reason === 'transfer_in' && ($data['send_email'] ?? false)) {
             $email = $data['email'] ?? null;
             if (! $email) {
-                $errors['email'] = 'Give the address the request came from, or untick Send the outcome email.';
+                $errors['email'] = 'Give the address the request came from, or untick the email.';
             }
         }
 
@@ -259,19 +290,46 @@ class VatssaTerminal
     }
 
     /**
-     * The ticked actions, checked. Ones VATSSA does not normally use need a note.
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $query
+     * @param  array<string, string>  $reasons
+     * @param  array<string, string>  $errors
+     */
+    private function denyReason(array $data, array &$query, array $reasons, array &$errors): void
+    {
+        $query['deny_reason'] = $data['deny_reason'] ?? null;
+        if (! array_key_exists((string) $query['deny_reason'], $reasons)) {
+            $errors['deny_reason'] = 'Say why it was denied.';
+        } elseif ($query['deny_reason'] === 'other') {
+            $query['deny_other'] = trim((string) ($data['deny_other'] ?? '')) ?: null;
+            if ($query['deny_other'] === null) {
+                $errors['deny_other'] = 'Write the reason.';
+            }
+        }
+    }
+
+    /**
+     * The further actions added by hand, checked. Ones VATSSA does not normally use need a note.
+     * One the reason already records ($taken) cannot be added twice.
      *
      * @param  array<string, mixed>  $input
      * @param  array<string, string>  $errors
+     * @param  array<int, string>  $taken
      * @return array<string, array<string, mixed>>
      */
-    private function actions(array $input, array &$errors): array
+    private function actions(array $input, array &$errors, array $taken = []): array
     {
         $ratings = self::ratings();
         $out = [];
-        foreach (self::ACTIONS as $type => $spec) {
+        foreach (self::FURTHER_ACTIONS as $type) {
+            $spec = self::ACTIONS[$type];
             $row = $input[$type] ?? null;
             if (! is_array($row) || ! filter_var($row['on'] ?? false, FILTER_VALIDATE_BOOL)) {
+                continue;
+            }
+            if (in_array($type, $taken, true)) {
+                $errors["actions.{$type}.on"] = "{$spec['label']} is already recorded from the reason.";
+
                 continue;
             }
             $note = trim((string) ($row['note'] ?? '')) ?: null;
@@ -283,24 +341,6 @@ class VatssaTerminal
             }
             if ($type === 'other' && $note === null) {
                 $errors["{$key}.note"] = 'Say what was done.';
-            }
-            if (in_array('comment_code', $spec['fields'], true)) {
-                // A preset is kept by its code. Words that are not exactly a preset's are kept as
-                // written, so the log shows what really went into the terminal.
-                $code = (string) ($row['comment_code'] ?? '');
-                $text = trim((string) ($row['comment_text'] ?? ''));
-                $preset = $code === '' || $code === 'other' ? null : VatssaTerminalComment::whereKey($code)->where('active', true)->first();
-                $action['comment_code'] = null;
-                $action['comment_text'] = null;
-                if ($preset && ($text === '' || $text === trim($preset->text))) {
-                    $action['comment_code'] = $preset->code;
-                } elseif ($text !== '') {
-                    $action['comment_text'] = mb_substr($text, 0, 1000);
-                } elseif ($code !== '' && $code !== 'other') {
-                    $errors["{$key}.comment_code"] = 'Pick the comment that was added.';
-                } else {
-                    $errors["{$key}.comment_text"] = 'Pick a preset or write the comment you added.';
-                }
             }
             if (in_array('from', $spec['fields'], true)) {
                 $from = strtoupper(trim((string) ($row['from'] ?? '')));
