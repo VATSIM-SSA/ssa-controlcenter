@@ -24,14 +24,18 @@ class VatssaTerminalController extends Controller
         Gate::authorize('vatssa.terminal.view');
 
         $filters = $request->validate([
-            'cid' => 'nullable|integer',
+            'cid' => 'nullable|string|max:60',
             'reason' => 'nullable|in:' . implode(',', array_keys(VatssaTerminal::REASONS)),
             'opened_by' => 'nullable|integer',
             'year' => 'nullable|integer|between:2000,2100',
         ]);
 
         $queries = VatssaTerminalQuery::with(['actions', 'opener'])
-            ->when($filters['cid'] ?? null, fn ($q, $cid) => $q->where('cid', $cid))
+            // Part of a CID or a name is enough: "15" finds every CID with 15 in it.
+            ->when(trim((string) ($filters['cid'] ?? '')), function ($q, $term) {
+                $like = '%' . addcslashes($term, '%_\\') . '%';
+                $q->where(fn ($w) => $w->whereRaw('CAST(cid AS CHAR) LIKE ?', [$like])->orWhere('member_name', 'like', $like));
+            })
             ->when($filters['reason'] ?? null, fn ($q, $reason) => $q->where('reason', $reason))
             ->when($filters['opened_by'] ?? null, fn ($q, $by) => $q->where('opened_by', $by))
             ->when($filters['year'] ?? null, fn ($q, $year) => $q->whereBetween('opened_at', ["{$year}-01-01 00:00:00", "{$year}-12-31 23:59:59"]))
