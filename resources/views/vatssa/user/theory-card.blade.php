@@ -4,6 +4,7 @@
     $vatssaByRating = \App\Models\VatssaTheoryResult::where('user_id', $user->id)->with('rating', 'overrideBy')->orderBy('finished_at')->get()->groupBy('rating_id');
     $vatssaOpenTraining = \App\Models\Training::where('user_id', $user->id)->where('status', '>=', 0)->latest('id')->first();
     $vatssaMeta = $vatssaOpenTraining ? \App\Models\VatssaTrainingMeta::peek($vatssaOpenTraining) : null;
+    $vatssaOld = \App\Models\VatssaArchivedExamResult::where('user_id', $user->id)->with('rating')->orderBy('finished_at')->get();
 @endphp
 <div class="card shadow mb-4">
     <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
@@ -50,6 +51,20 @@
                             @endforeach
                         </div>
                     </details>
+                @endforeach
+            </div>
+        @endif
+        @if($vatssaOld->isNotEmpty())
+            {{-- Old, archived exams (4 Dec): a record only, never a pass. --}}
+            <div class="{{ $vatssaByRating->isEmpty() ? 'mt-3' : 'p-3 border-top' }}">
+                <div class="small fw-semibold mb-1">Old exams <span class="vt-muted fw-normal">(record only, does not count as a pass)</span></div>
+                @foreach($vatssaOld as $o)
+                    <div class="d-flex align-items-center gap-2 small py-1">
+                        <strong style="min-width: 2.5rem">{{ $o->rating?->name }}</strong>
+                        <span class="flex-grow-1 vt-muted">{{ $o->exam }}</span>
+                        <span class="{{ $o->passed ? 'text-success' : 'text-danger' }}">{{ rtrim(rtrim(number_format($o->grade, 2), '0'), '.') }}/{{ rtrim(rtrim(number_format($o->max_grade, 2), '0'), '.') }}</span>
+                        <span class="vt-muted text-nowrap">{{ $o->finished_at?->toEuropeanDate() }}</span>
+                    </div>
                 @endforeach
             </div>
         @endif
