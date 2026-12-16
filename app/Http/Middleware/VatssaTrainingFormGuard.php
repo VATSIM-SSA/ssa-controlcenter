@@ -113,7 +113,7 @@ class VatssaTrainingFormGuard
                 return back()->withInput()->withErrors(['ratings' => 'Choose at least one rating. Nothing was changed.']);
             }
             if ($before !== $after && ! ($user->hasPermission('training.ratings.change') && VatssaPipelines::isWaiting($training))) {
-                abort(403, 'Ratings can only be changed in In queue or Pre-training, by the ATC Training Manager or an admin.');
+                abort(403, 'Ratings can only be changed in the Theory stage or while waiting for a mentor, by the ATC Training Manager or an admin.');
             }
         }
 

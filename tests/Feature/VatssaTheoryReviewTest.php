@@ -1442,6 +1442,44 @@ class VatssaTheoryReviewTest extends TestCase
     }
 
     #[Test]
+    public function the_theory_exams_page_names_each_quiz_by_its_own_id_and_hides_archived_courses(): void
+    {
+        // Two courses, so a renumbered list would put the second course's quiz name on the wrong row (17 Dec).
+        Http::fake(['moodle.test/*' => function (HttpRequest $request) {
+            return match ($request['wsfunction']) {
+                'core_course_get_courses' => Http::response([
+                    ['id' => 1, 'fullname' => 'Site'], ['id' => 10, 'fullname' => 'S2 Training'],
+                    ['id' => 11, 'fullname' => 'S3 Training'], ['id' => 12, 'fullname' => '[ARCHIVED] S2 Theory Exam'],
+                ]),
+                'mod_quiz_get_quizzes_by_courses' => Http::response(['quizzes' => [
+                    ['id' => 5, 'course' => 11, 'coursemodule' => 50, 'name' => 'Approach Quiz'],
+                    ['id' => 100, 'course' => 10, 'coursemodule' => 404, 'name' => 'S2 Theory Exam'],
+                    ['id' => 7, 'course' => 12, 'coursemodule' => 70, 'name' => 'Old S2 Exam'],
+                ]]),
+                default => Http::response([]),
+            };
+        }]);
+
+        $html = $this->actingAs($this->staff('admin'))->get(route('vatssa.admin.theory-exams'))->assertOk()->getContent();
+        $row = substr($html, strpos($html, '<tbody>'), strpos($html, '</tbody>') - strpos($html, '<tbody>'));
+        $this->assertStringContainsString('S2 Theory Exam', $row, 'Quiz 100 shows its own name in the table.');
+        $this->assertStringNotContainsString('Approach Quiz', $row);
+        $this->assertStringContainsString('S3 Training (id 11)', $html);
+        $this->assertStringNotContainsString('[ARCHIVED] S2 Theory Exam (id 12)', $html, 'Archived courses are not offered.');
+        $this->assertStringNotContainsString('id="vtLower12"', $html);
+    }
+
+    #[Test]
+    public function with_the_stage_on_the_statuses_are_named_by_their_stage(): void
+    {
+        $this->assertSame('Theory stage', TrainingStatus::IN_QUEUE->label());
+        $this->assertSame('Waiting for a mentor', TrainingStatus::PRE_TRAINING->label());
+        config(['vatssa.theory_stage' => false]);
+        $this->assertSame('In queue', TrainingStatus::IN_QUEUE->label());
+        $this->assertSame('Pre-training', TrainingStatus::PRE_TRAINING->label());
+    }
+
+    #[Test]
     public function the_admin_pages_show_the_approved_texts_and_the_preview_rule(): void
     {
         $admin = $this->staff('admin');
