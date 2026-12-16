@@ -93,6 +93,9 @@ class VatssaServiceProvider extends ServiceProvider
 
         $this->registerDiscordSyncListeners();
 
+        // Query user: any staff member, meaning anyone holding a CC role (11 Dec 2026).
+        Gate::define('vatssaQueryUser', fn (User $user) => $user->roleAssignments->isNotEmpty());
+
         if (! $this->app->routesAreCached()) {
             Route::middleware(['web', 'auth', 'activity', 'suspended'])
                 ->group(base_path('routes/vatssa.php'));
@@ -135,6 +138,8 @@ class VatssaServiceProvider extends ServiceProvider
                 ->when(fn () => ! Carbon::parse(VatssaDiscordState::get('vatsim_pull_at', '2000-01-01'))->isToday());
             $schedule->command('vatssa:vatsim-pull --lookups')->everyMinute()->withoutOverlapping(15)->runInBackground();
             $schedule->command('vatssa:discord-daily')->dailyAt('06:00');
+            // Terminal statistics: the division list on the 1st and 15th, after the morning pull.
+            $schedule->command('vatssa:roster-snapshot')->twiceMonthly(1, 15, '06:15');
         });
 
         Event::listen(CommandStarting::class, fn (CommandStarting $event) => VatssaVatsimFacts::atcJob((string) $event->command, true));
