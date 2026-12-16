@@ -39,17 +39,41 @@ class VatssaTerminal
         'visiting' => ['accepted' => 'Accepted', 'not_accepted' => 'Denied'],
     ];
 
-    /** Why a request was denied, per reason. */
+    /** Why a transfer was denied. TVCP = VATSIM Transfer and Visiting Controller Policy v3.0 (1 Aug 2026). */
     public const DENY_REASONS = [
-        'not_emea' => 'Region transfer (outside EMEA)',
-        'email_mismatch' => 'Email does not match the account',
-        'disciplinary' => 'Disciplinary history',
+        'disciplinary' => 'Disciplinary history in the last 12 months (TVCP 5.4)',
+        'hours' => 'Fewer than 50 hours on their current rating (TVCP 4.2)',
+        'ninety_days' => 'Less than 90 days since their last rating or transfer (TVCP 4.3)',
+        'currency' => "Does not meet VATSSA's currency hours (TVCP 5.4)",
+        'email_mismatch' => "Request not from the account's email address",
+        'not_emea' => 'Region transfer, outside EMEA (TVCP 5.1)',
         'other' => 'Other',
     ];
 
     public const VISIT_DENY_REASONS = [
-        'disciplinary' => 'Disciplinary history',
+        'disciplinary' => 'Disciplinary history in the last 12 months (TVCP 6.1(d))',
+        'rating' => 'Rating below S3 (TVCP 6.1)',
+        'hours' => 'Fewer than 50 hours on their current rating (TVCP 6.1(b))',
+        'not_current' => 'Not current in their home division (TVCP 6.1)',
         'other' => 'Other',
+    ];
+
+    /**
+     * What the operator confirms before accepting. Each must be ticked; disciplinary history and,
+     * for transfers, the sender's email are separate yes/no checks.
+     */
+    public const REQUIREMENTS = [
+        'transfer_in' => [
+            'hours' => 'At least 50 hours on their current rating in their home division (TVCP 4.2). Not needed for OBS.',
+            'ninety_days' => 'At least 90 days since their last rating, their last transfer, or being returned from a transfer (TVCP 4.3).',
+            'currency' => "Meets VATSSA's hours for staying current over the last two quarters, where they apply (TVCP 5.4).",
+        ],
+        'visiting' => [
+            'rating' => 'Holds S3 or higher (TVCP 6.1).',
+            'current' => 'Current in their home division (TVCP 6.1).',
+            'hours' => 'At least 50 hours on their current rating in their home division (TVCP 6.1(b)).',
+            'currency' => "Meets VATSSA's hours for staying current over the last two quarters, where they apply (TVCP 6.1(d)).",
+        ],
     ];
 
     /**
@@ -85,6 +109,9 @@ class VatssaTerminal
         'not_emea' => 'Transfers from outside the EMEA region are handled by VATSIM. Please submit your request through myVATSIM: https://my.vatsim.net',
         'email_mismatch' => 'Your request did not come from the email address on your VATSIM account. Please send it again from that address.',
         'disciplinary' => 'Your request does not meet the requirements of the VATSIM Transfer and Visiting Controller Policy.',
+        'hours' => 'You need at least 50 hours on your current rating in your home division before you can transfer (VATSIM Transfer and Visiting Controller Policy, section 4.2).',
+        'ninety_days' => 'A transfer is possible 90 days after your last rating, your last transfer, or your return from a transfer (VATSIM Transfer and Visiting Controller Policy, section 4.3).',
+        'currency' => "You do not yet meet VATSSA's hours for staying current over the last two quarters (VATSIM Transfer and Visiting Controller Policy, section 5.4).",
     ];
 
     public const REGION = 'EMEA';
@@ -97,35 +124,49 @@ class VatssaTerminal
 
     /** Why a request was denied, as the terminal comment says it. Read by VATSIM Membership, who cannot see CC. */
     private const DENY_COMMENT = [
-        'not_emea' => 'the request is a region transfer and must be made through myVATSIM',
-        'disciplinary' => 'disciplinary history in the last 12 months (TVCP 5.4)',
-        'email_mismatch' => 'the request did not come from the email address on the account',
+        'transfer_in' => [
+            'not_emea' => 'the request is a region transfer and must be made through myVATSIM. It was not realized until after the Terminal profile was opened',
+            'disciplinary' => 'disciplinary history in the last 12 months (TVCP 5.4)',
+            'hours' => 'fewer than 50 hours on their current rating in their home division (TVCP 4.2)',
+            'ninety_days' => 'less than 90 days since their last rating, transfer or return from a transfer (TVCP 4.3)',
+            'currency' => "does not meet VATSSA's hours for staying current over the last two quarters (TVCP 5.4)",
+            'email_mismatch' => 'the request did not come from the email address on the account',
+        ],
+        'visiting' => [
+            'disciplinary' => 'disciplinary history in the last 12 months (TVCP 6.1(d))',
+            'rating' => 'the member holds a rating below S3 (TVCP 6.1)',
+            'hours' => 'fewer than 50 hours on their current rating in their home division (TVCP 6.1(b))',
+            'not_current' => 'the member is not current in their home division (TVCP 6.1)',
+        ],
     ];
 
     /**
      * The comment to add in the terminal, written from what the form says. The operator can
-     * change the words before copying it; the log keeps the words added.
+     * change the words before copying it; the log keeps the words added. Wording: Daniel, 16 Dec.
      *
      * @param  array<string, mixed>  $input  the form, as posted
      */
     public static function draftComment(array $input): string
     {
+        $clean = fn ($v) => rtrim(trim((string) $v), '.');
         if (filter_var($input['opened_in_error'] ?? false, FILTER_VALIDATE_BOOL)) {
-            return self::COMMENT_PREFIX . 'Profile viewed in error.';
+            $what = $clean($input['opened_in_error_reason'] ?? '');
+
+            return self::COMMENT_PREFIX . 'Profile viewed in error' . ($what === '' ? '.' : ' due to ' . lcfirst($what) . '.');
         }
         $reason = (string) ($input['reason'] ?? '');
         $rating = is_array($input['rating'] ?? null) ? $input['rating'] : [];
         $division = self::withVacc($input['previous_division'] ?? '', $input['previous_subdivision'] ?? '');
         $to = self::withVacc($input['division_to'] ?? '', $input['subdivision_to'] ?? '') ?: (string) config('app.owner_code');
         $toName = $to === config('app.owner_code') ? 'VATSSA' : $to;
-        $denyWhy = function (array $input): string {
+        $denyWhy = function (array $input, string $reason) use ($clean): string {
             $why = ($input['deny_reason'] ?? '') === 'other'
-                ? rtrim(trim((string) ($input['deny_other'] ?? '')), '.')
-                : (self::DENY_COMMENT[$input['deny_reason'] ?? ''] ?? '');
+                ? $clean($input['deny_other'] ?? '')
+                : (self::DENY_COMMENT[$reason][$input['deny_reason'] ?? ''] ?? '');
 
             return $why === '' ? '.' : ": {$why}.";
         };
-        $informed = filter_var($input['send_email'] ?? false, FILTER_VALIDATE_BOOL) ? ' Member informed by email.' : '';
+        $informed = filter_var($input['send_email'] ?? false, FILTER_VALIDATE_BOOL);
 
         $text = match ($reason) {
             '' => '',
@@ -133,16 +174,17 @@ class VatssaTerminal
                 strtoupper(trim((string) ($rating['from'] ?? ''))),
                 strtoupper(trim((string) ($rating['to'] ?? ''))),
                 filter_var($rating['fast_track'] ?? false, FILTER_VALIDATE_BOOL),
+                $clean($rating['why'] ?? ''),
             ),
             'transfer_in' => ($input['decision'] ?? '') === 'approved'
-                ? 'User division changed ' . ($division !== '' ? "from {$division} " : '') . "to {$toName} after a written request by email." . $informed
-                : 'User requested a transfer to VATSSA but was denied' . $denyWhy($input) . $informed,
-            // Daniel's wording, 16 Dec.
+                ? 'User division changed ' . ($division !== '' ? "from {$division} " : '') . "to {$toName} after a written request from the member by email."
+                    . ($informed ? ' Member informed of the outcome by email.' : '')
+                : 'User requested a transfer to VATSSA via email but was denied' . $denyWhy($input, 'transfer_in') . ($informed ? ' Member informed by email.' : ''),
             'visiting' => ($input['decision'] ?? '') === 'accepted'
                 ? 'User requested to visit VATSSA, and checked CERT for disciplinary history. Accepted.'
-                : 'User requested to visit VATSSA but was consequently denied' . $denyWhy($input),
-            'staff_check' => 'Profile viewed to determine staff eligibility.',
-            'other' => 'Profile viewed to determine ' . lcfirst(rtrim(trim((string) ($input['reason_other'] ?? '')), '.')) . '.',
+                : 'User requested to visit VATSSA but was consequently denied' . $denyWhy($input, 'visiting'),
+            'staff_check' => "Profile viewed to determine staff eligibility, following this member's staff application in SSA.",
+            'other' => 'Profile viewed to determine ' . lcfirst($clean($input['reason_other'] ?? '')) . '.',
             default => '',
         };
 
@@ -180,21 +222,43 @@ class VatssaTerminal
         return $division === '' ? '' : ($vacc === '' ? $division : "{$division}/{$vacc}");
     }
 
-    private static function ratingSentence(string $from, string $to, bool $fastTrack): string
+    /** Whether a rating change has wording of its own; any other change needs a why. */
+    public static function ratingHasOwnWording(string $from, string $to, bool $fastTrack): bool
+    {
+        $fromIndex = array_search($from, self::TRAINED, true);
+        $toIndex = array_search($to, self::TRAINED, true);
+
+        return $fastTrack
+            || ($fromIndex !== false && $toIndex !== false && $toIndex > $fromIndex)
+            || (in_array($to, ['I1', 'I3'], true) && in_array($from, ['C1', 'C3', 'I1'], true))
+            || (in_array($from, ['I1', 'I3'], true) && in_array($to, ['C1', 'C3'], true))
+            || ($from === 'C1' && $to === 'C3');
+    }
+
+    private static function ratingSentence(string $from, string $to, bool $fastTrack, string $why = ''): string
     {
         if ($from === '' || $to === '') {
             return 'Rating changed.';
         }
         $fromIndex = array_search($from, self::TRAINED, true);
         $toIndex = array_search($to, self::TRAINED, true);
+        $leadership = "in recognition for the members' extraordinary contribution to the Division and its community in the last few years as determined by the Divisional Leadership Team";
+        $instructorDuties = 'Member to retain Rating for as long as he maintains his duties within the ATC Training Department';
 
-        return "Rating changed from {$from} to {$to}" . match (true) {
-            $fastTrack => ' under the Fast Track Path Policy.',
-            $fromIndex !== false && $toIndex !== false && $toIndex > $fromIndex => ' after a successful ' . ($to === 'S1' ? 'checkride' : 'CPT') . ', theory exam and mentoring sessions.',
-            in_array($to, ['I1', 'I3'], true) && ! in_array($from, ['I1', 'I3'], true) => ': member appointed as an ATC Training Instructor.',
-            in_array($from, ['I1', 'I3'], true) && ! in_array($to, ['I1', 'I3'], true) => ': member no longer on the ATC Training Team.',
-            ($from === 'C1' && $to === 'C3') || ($from === 'I1' && $to === 'I3') => ' by the Division Director in recognition of contribution to the division.',
-            default => '.',
+        return match (true) {
+            $fastTrack => "Rating Upgrade from {$from} to {$to} " . match ("{$from}>{$to}") {
+                'OBS>S1' => "after successfully passing an Introductory Session and the Theory Exam, as per the Division's Fast Track Path Policy.",
+                'S1>S2' => "as per the Division's Fast Track Path Policy to allow for the Candidate to Solo for an S3 Rating.",
+                'S2>S3' => "as per the Division's Fast Track Path Policy, following License Validation, S1 Theory Exam and S3 Checkride.",
+                default => "as per the Division's Fast Track Path Policy.",
+            },
+            $fromIndex !== false && $toIndex !== false && $toIndex > $fromIndex => "Rating Upgrade from {$from} to {$to} after successfully passing the Theory Exam, Mentor Sessions and "
+                . ($to === 'S1' ? 'Checkride.' : 'Controller Practical Test (CPT).'),
+            $from === 'I1' && $to === 'I3' => "Rating Update from C1 to C3 {$leadership}. As the Member currently holds an I1 Rating, the member's Rating is therefore updated to I3. {$instructorDuties}, after which it will revert to a C3 Rating.",
+            in_array($to, ['I1', 'I3'], true) && in_array($from, ['C1', 'C3'], true) => "Rating Update from {$from} to {$to} as Member has been designated as an ATC Training Instructor. {$instructorDuties}.",
+            in_array($from, ['I1', 'I3'], true) && in_array($to, ['C1', 'C3'], true) => "Instructor Rating ({$from}) removed as member is no longer an active member of the ATC Training Team. Changed to his previous permanent rating of {$to}.",
+            $from === 'C1' && $to === 'C3' => "Rating Update from C1 to C3 {$leadership}.",
+            default => "Rating changed from {$from} to {$to}." . ($why === '' ? '' : ' This is due to ' . lcfirst($why) . '.'),
         };
     }
 
@@ -222,6 +286,10 @@ class VatssaTerminal
             'reason' => ['required', Rule::in(array_keys(self::REASONS))],
             'reason_other' => 'required_if:reason,other|nullable|string|max:255',
             'opened_in_error' => 'boolean',
+            'opened_in_error_reason' => 'nullable|string|max:500',
+            'check_disciplinary' => 'nullable|in:none,found',
+            'check_email' => 'nullable|in:yes,no',
+            'requirements' => 'nullable|array',
             'opened_at' => 'nullable|date|before_or_equal:now',
             'notes' => 'nullable|string|max:5000',
             'rating' => 'nullable|array',
@@ -251,6 +319,8 @@ class VatssaTerminal
             'reason' => $reason,
             'reason_other' => $reason === 'other' ? trim((string) $data['reason_other']) : null,
             'opened_in_error' => (bool) ($data['opened_in_error'] ?? false),
+            'opened_in_error_reason' => null,
+            'check_disciplinary' => null, 'check_email' => null, 'requirements' => null,
             'notes' => $data['notes'] ?? null,
             'opened_by' => $opener->id,
             'opened_at' => isset($data['opened_at']) ? Carbon::parse($data['opened_at']) : now(),
@@ -259,16 +329,31 @@ class VatssaTerminal
             'previous_region' => null, 'previous_division' => null, 'previous_subdivision' => null,
         ];
 
+        // Opening a profile by mistake is serious: it stays in the log and the terminal, so it must be explained.
+        if ($query['opened_in_error']) {
+            $query['opened_in_error_reason'] = trim((string) ($data['opened_in_error_reason'] ?? '')) ?: null;
+            if ($query['opened_in_error_reason'] === null) {
+                $errors['opened_in_error_reason'] = 'Explain exactly how the profile came to be opened in error.';
+            }
+        }
+
         // The reason's own change becomes its action.
         if ($reason === 'rating_update') {
             $rating = $data['rating'] ?? [];
             $from = $up($rating['from'] ?? '');
             $to = $up($rating['to'] ?? '');
+            $fastTrack = filter_var($rating['fast_track'] ?? false, FILTER_VALIDATE_BOOL);
             if (! in_array($from, $ratings, true) || ! in_array($to, $ratings, true) || $from === $to) {
                 $errors['rating.to'] = 'Pick the current rating and the new one; they must differ.';
+            } elseif (! self::ratingHasOwnWording($from, $to, $fastTrack) && trim((string) ($rating['why'] ?? '')) === '') {
+                $errors['rating.why'] = 'This is not a usual upgrade: say why the rating changed.';
             }
             $auto['rating_change'] = ['type' => 'rating_change', 'from_value' => $from, 'to_value' => $to,
                 'fast_track' => filter_var($rating['fast_track'] ?? false, FILTER_VALIDATE_BOOL)];
+        }
+
+        if (in_array($reason, ['transfer_in', 'visiting'], true)) {
+            $this->checks($reason, $data, $query, $errors);
         }
 
         if ($reason === 'transfer_in') {
@@ -284,6 +369,7 @@ class VatssaTerminal
                 } elseif ($query['previous_region'] !== self::REGION) {
                     $errors['previous_region'] = 'Outside EMEA: deny it as a region transfer.';
                 }
+                $this->requirementsMet($reason, $data, $query, $errors);
                 $auto['division_change'] = ['type' => 'division_change',
                     'from_value' => self::withVacc($query['previous_division'], $query['previous_subdivision']) ?: null,
                     'to_value' => self::withVacc($up($data['division_to'] ?? '') ?? $owner, $data['subdivision_to'] ?? '')];
@@ -294,6 +380,8 @@ class VatssaTerminal
             $query['decision'] = $data['decision'] ?? null;
             if (! array_key_exists((string) $query['decision'], self::DECISIONS['visiting'])) {
                 $errors['decision'] = 'Accept or deny the visiting request.';
+            } elseif ($query['decision'] === 'accepted') {
+                $this->requirementsMet($reason, $data, $query, $errors);
             } elseif ($query['decision'] === 'not_accepted') {
                 $this->denyReason($data, $query, self::VISIT_DENY_REASONS, $errors);
             }
@@ -328,6 +416,58 @@ class VatssaTerminal
         });
 
         return ['query' => $saved, 'email' => $email];
+    }
+
+    /**
+     * The yes/no checks behind a transfer or visiting decision. Both are answered every time, and
+     * the decision must agree with them.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $query
+     * @param  array<string, string>  $errors
+     */
+    private function checks(string $reason, array $data, array &$query, array &$errors): void
+    {
+        $query['check_disciplinary'] = $data['check_disciplinary'] ?? null;
+        if ($query['check_disciplinary'] === null) {
+            $errors['check_disciplinary'] = 'Check CERT for disciplinary history in the last 12 months.';
+        }
+        if ($reason === 'transfer_in') {
+            $query['check_email'] = $data['check_email'] ?? null;
+            if ($query['check_email'] === null) {
+                $errors['check_email'] = "Check the request came from the account's email address.";
+            }
+        }
+        $accepted = in_array($data['decision'] ?? null, ['approved', 'accepted'], true);
+        if ($accepted && $query['check_disciplinary'] === 'found') {
+            $errors['decision'] = 'Disciplinary history in the last 12 months: this cannot be accepted.';
+        }
+        if ($accepted && $query['check_email'] === 'no') {
+            $errors['decision'] = "The request did not come from the account's email address: this cannot be accepted.";
+        }
+        if (($data['deny_reason'] ?? null) === 'disciplinary' && $query['check_disciplinary'] === 'none') {
+            $errors['deny_reason'] = 'Denied for disciplinary history, but the check says none was found.';
+        }
+        if (($data['deny_reason'] ?? null) === 'email_mismatch' && $query['check_email'] === 'yes') {
+            $errors['deny_reason'] = 'Denied because the email does not match, but the check says it does.';
+        }
+    }
+
+    /**
+     * Before accepting, every TVCP requirement for the reason is confirmed.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $query
+     * @param  array<string, string>  $errors
+     */
+    private function requirementsMet(string $reason, array $data, array &$query, array &$errors): void
+    {
+        $ticked = array_keys(array_filter((array) ($data['requirements'] ?? []), fn ($v) => filter_var($v, FILTER_VALIDATE_BOOL)));
+        $needed = array_keys(self::REQUIREMENTS[$reason]);
+        if (array_diff($needed, $ticked)) {
+            $errors['requirements'] = 'Confirm every requirement before accepting, or deny the request.';
+        }
+        $query['requirements'] = array_values(array_intersect($needed, $ticked));
     }
 
     /**

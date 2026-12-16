@@ -14,7 +14,7 @@
         <div class="card shadow mb-4 tl-form">
             <div class="card-body py-1 px-4">
                 <div class="tl-row">
-                    <span class="tl-label">VATSIM ID</span>
+                    <span class="tl-label">VATSIM CID</span>
                     <div class="pt-1 d-flex flex-wrap gap-3 align-items-baseline">
                         <span class="fw-bold">{{ $query->cid }}</span>
                         @if($query->member_name)<span class="text-secondary">{{ $query->member_name }}</span>@endif
@@ -28,12 +28,32 @@
                         @if($query->source === 'import')<span class="text-secondary small ms-1">from the old sheets</span>@endif
                     </p>
                 </div>
+                @if($query->opened_in_error)
+                    <div class="tl-row">
+                        <span class="tl-label text-danger">Opened in error</span>
+                        <p class="pt-1">{{ $query->opened_in_error_reason ?? 'No explanation recorded.' }}</p>
+                    </div>
+                @endif
                 <div class="tl-row">
                     <span class="tl-label">Reason</span>
                     <div class="pt-1">
                         {{ VatssaTerminal::REASONS[$query->reason] ?? $query->reason }}@if($query->reason === 'other' && $query->reason_other): {{ $query->reason_other }}@endif
                         @if($label = VatssaTerminal::decisionLabel($query))
                             <span class="badge {{ in_array($query->decision, ['approved', 'accepted'], true) ? 'bg-success' : 'bg-danger' }} ms-1">{{ $label }}</span>
+                        @endif
+                        @if(in_array($query->reason, ['transfer_in', 'visiting'], true) && $query->check_disciplinary)
+                            <dl class="row small mt-2 mb-0">
+                                <dt class="col-sm-3 fw-normal text-secondary">Disciplinary, 12 months</dt>
+                                <dd class="col-sm-9">{{ $query->check_disciplinary === 'none' ? 'None found' : 'Found' }}</dd>
+                                @if($query->check_email)
+                                    <dt class="col-sm-3 fw-normal text-secondary">Sender email</dt>
+                                    <dd class="col-sm-9">{{ $query->check_email === 'yes' ? "Matches the account" : 'Does not match the account' }}</dd>
+                                @endif
+                                @if($query->requirements)
+                                    <dt class="col-sm-3 fw-normal text-secondary">Confirmed</dt>
+                                    <dd class="col-sm-9">@foreach($query->requirements as $key)<div>{{ VatssaTerminal::REQUIREMENTS[$query->reason][$key] ?? $key }}</div>@endforeach</dd>
+                                @endif
+                            </dl>
                         @endif
                         @if($query->reason === 'transfer_in')
                             <dl class="row small mt-2 mb-0">

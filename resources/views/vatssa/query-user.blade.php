@@ -9,8 +9,8 @@
             <div class="card-header bg-primary py-3"><h6 class="m-0 fw-bold text-white">Query user</h6></div>
             <div class="card-body">
                 <form method="get" class="d-flex gap-2 mb-3">
-                    <label for="qCid" class="visually-hidden">VATSIM ID</label>
-                    <input id="qCid" name="cid" inputmode="numeric" class="form-control @error('cid') is-invalid @enderror" placeholder="VATSIM ID" value="{{ old('cid', $cid) }}" autofocus>
+                    <label for="qCid" class="visually-hidden">VATSIM CID</label>
+                    <input id="qCid" name="cid" inputmode="numeric" class="form-control @error('cid') is-invalid @enderror" placeholder="VATSIM CID" value="{{ old('cid', $cid) }}" autofocus>
                     <button class="btn btn-primary text-nowrap">Look up</button>
                 </form>
                 @error('cid')<div class="text-danger small mb-2">{{ $message }}</div>@enderror
@@ -23,7 +23,7 @@
                             @php($m = $result['member'])
                             <table class="table table-sm mb-0">
                                 <tbody>
-                                <tr><th style="width: 45%">VATSIM ID</th><td>{{ $m['cid'] }}</td></tr>
+                                <tr><th style="width: 45%">VATSIM CID</th><td>{{ $m['cid'] }}</td></tr>
                                 <tr><th>Region</th><td>{{ $m['region'] ?? '-' }}</td></tr>
                                 <tr><th>Division</th><td>@if($m['division'] === config('app.owner_code'))<span class="badge bg-success">{{ $m['division'] }}</span>@else{{ $m['division'] ?? '-' }}@endif</td></tr>
                                 <tr><th>Subdivision</th><td>{{ $m['subdivision'] ?? '-' }}</td></tr>

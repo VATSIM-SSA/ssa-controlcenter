@@ -30,10 +30,18 @@ return new class extends Migration
             $table->string('reason', 20)->index();
             $table->string('reason_other', 255)->nullable();
             $table->boolean('opened_in_error')->default(false);
+            // What happened, when a profile was opened in error. Required then.
+            $table->string('opened_in_error_reason', 500)->nullable();
             // Transfer in: approved / denied. Visiting check: accepted / not_accepted.
             $table->string('decision', 20)->nullable();
             $table->string('deny_reason', 20)->nullable();
             $table->string('deny_other', 500)->nullable();
+            // The checks behind a transfer or visiting decision, as verdicts only:
+            // disciplinary history in the last year (none / found), request from the account's
+            // email (yes / no, transfers), and the TVCP requirements ticked before accepting.
+            $table->string('check_disciplinary', 10)->nullable();
+            $table->string('check_email', 10)->nullable();
+            $table->json('requirements')->nullable();
             $table->string('previous_region', 8)->nullable();
             $table->string('previous_division', 10)->nullable();
             $table->string('previous_subdivision', 10)->nullable();

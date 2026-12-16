@@ -26,6 +26,11 @@ class VatssaTerminalTest extends TestCase
 
     private User $operator;
 
+    /** The checks and TVCP requirements an accepted transfer or visit needs. */
+    private const TRANSFER_OK = ['check_disciplinary' => 'none', 'check_email' => 'yes', 'requirements' => ['hours' => '1', 'ninety_days' => '1', 'currency' => '1']];
+
+    private const VISIT_OK = ['check_disciplinary' => 'none', 'requirements' => ['rating' => '1', 'current' => '1', 'hours' => '1', 'currency' => '1']];
+
     private User $admin;
 
     protected function setUp(): void
@@ -166,7 +171,7 @@ class VatssaTerminalTest extends TestCase
         $this->assertSame(['EUD/GER', config('app.owner_code')], [$action->from_value, $action->to_value]);
 
         $this->log($this->operator, ['reason' => 'transfer_in', 'decision' => 'approved', 'previous_region' => 'EMEA', 'previous_division' => 'EUD',
-            'previous_subdivision' => 'NETH', 'division_to' => 'SSA', 'subdivision_to' => 'ZA', 'send_email' => '0'])->assertSessionHasNoErrors();
+            'previous_subdivision' => 'NETH', 'division_to' => 'SSA', 'subdivision_to' => 'ZA', 'send_email' => '0'] + self::TRANSFER_OK)->assertSessionHasNoErrors();
         $auto = VatssaTerminalQuery::where('reason', 'transfer_in')->sole()->actions()->sole();
         $this->assertSame(['EUD/NETH', 'SSA/ZA'], [$auto->from_value, $auto->to_value]);
     }
@@ -187,7 +192,7 @@ class VatssaTerminalTest extends TestCase
         $this->log($this->operator, [
             'reason' => 'transfer_in', 'member_name' => 'ojas lochan', 'previous_region' => 'EMEA', 'previous_division' => 'uk',
             'decision' => 'approved', 'send_email' => '1', 'email' => 'ojas@example.com',
-        ])->assertSessionHasNoErrors()->assertSessionHas('success', fn ($m) => str_contains($m, 'email was sent'));
+        ] + self::TRANSFER_OK)->assertSessionHasNoErrors()->assertSessionHas('success', fn ($m) => str_contains($m, 'email was sent'));
 
         $query = VatssaTerminalQuery::with('actions')->sole();
         $division = $query->actions->firstWhere('type', 'division_change');
@@ -204,7 +209,7 @@ class VatssaTerminalTest extends TestCase
     #[Test]
     public function an_accepted_transfer_needs_where_from_and_cannot_come_from_outside_emea(): void
     {
-        $accept = ['reason' => 'transfer_in', 'decision' => 'approved', 'send_email' => '0'];
+        $accept = ['reason' => 'transfer_in', 'decision' => 'approved', 'send_email' => '0'] + self::TRANSFER_OK;
         $this->log($this->operator, $accept)->assertSessionHasErrors('previous_division');
         $this->log($this->operator, $accept + ['previous_region' => 'AMAS', 'previous_division' => 'USA'])->assertSessionHasErrors('previous_region');
         $this->assertSame(0, VatssaTerminalQuery::count());
@@ -218,6 +223,7 @@ class VatssaTerminalTest extends TestCase
     {
         $this->log($this->operator, [
             'reason' => 'transfer_in', 'decision' => 'denied', 'deny_reason' => 'not_emea', 'send_email' => '1', 'email' => 'pilot@example.com',
+            'check_disciplinary' => 'none', 'check_email' => 'yes',
         ])->assertSessionHasNoErrors();
 
         $query = VatssaTerminalQuery::sole();
@@ -232,7 +238,7 @@ class VatssaTerminalTest extends TestCase
     #[Test]
     public function a_denied_transfer_needs_its_reason_and_other_reasons_go_into_the_email(): void
     {
-        $base = ['reason' => 'transfer_in', 'send_email' => '0'];
+        $base = ['reason' => 'transfer_in', 'send_email' => '0', 'check_disciplinary' => 'none', 'check_email' => 'yes'];
         $this->log($this->operator, $base)->assertSessionHasErrors('decision');
         $this->log($this->operator, $base + ['decision' => 'denied'])->assertSessionHasErrors('deny_reason');
         $this->log($this->operator, $base + ['decision' => 'denied', 'deny_reason' => 'other'])->assertSessionHasErrors('deny_other');
@@ -248,7 +254,7 @@ class VatssaTerminalTest extends TestCase
     #[Test]
     public function sending_the_email_needs_an_address(): void
     {
-        $this->log($this->operator, ['reason' => 'transfer_in', 'previous_region' => 'EMEA', 'previous_division' => 'EUD', 'decision' => 'approved', 'send_email' => '1'])
+        $this->log($this->operator, ['reason' => 'transfer_in', 'previous_region' => 'EMEA', 'previous_division' => 'EUD', 'decision' => 'approved', 'send_email' => '1'] + self::TRANSFER_OK)
             ->assertSessionHasErrors('email');
         $this->assertSame(0, VatssaTerminalQuery::count());
     }
@@ -257,28 +263,78 @@ class VatssaTerminalTest extends TestCase
     public function a_failed_email_keeps_the_entry_and_says_so(): void
     {
         Mail::shouldReceive('to')->andThrow(new RuntimeException('SMTP down'));
-        $this->log($this->operator, ['reason' => 'transfer_in', 'previous_region' => 'EMEA', 'previous_division' => 'EUD', 'decision' => 'approved', 'send_email' => '1', 'email' => 'a@example.com'])
+        $this->log($this->operator, ['reason' => 'transfer_in', 'previous_region' => 'EMEA', 'previous_division' => 'EUD', 'decision' => 'approved', 'send_email' => '1', 'email' => 'a@example.com'] + self::TRANSFER_OK)
             ->assertSessionHas('success', fn ($m) => str_contains($m, 'could NOT be sent'));
         $this->assertNull(VatssaTerminalQuery::sole()->email_sent_at);
     }
 
     #[Test]
-    public function a_visiting_request_needs_its_decision_and_a_denial_its_reason(): void
+    public function a_visiting_request_needs_its_checks_decision_and_reasons(): void
     {
-        $this->log($this->operator, ['reason' => 'visiting'])->assertSessionHasErrors('decision');
-        $this->log($this->operator, ['reason' => 'visiting', 'decision' => 'approved'])->assertSessionHasErrors('decision');
-        $this->log($this->operator, ['reason' => 'visiting', 'decision' => 'not_accepted'])->assertSessionHasErrors('deny_reason');
-        $this->log($this->operator, ['reason' => 'visiting', 'decision' => 'not_accepted', 'deny_reason' => 'not_emea'])->assertSessionHasErrors('deny_reason');
-        $this->log($this->operator, ['reason' => 'visiting', 'decision' => 'not_accepted', 'deny_reason' => 'disciplinary'])->assertSessionHasNoErrors();
-        $this->log($this->operator, ['reason' => 'visiting', 'decision' => 'accepted'])->assertSessionHasNoErrors();
-        $this->assertSame(['not_accepted', 'accepted'], VatssaTerminalQuery::orderBy('id')->pluck('decision')->all());
-        $this->actingAs($this->operator)->get(route('vatssa.terminal.show', VatssaTerminalQuery::orderBy('id')->first()))->assertSee('Disciplinary history');
+        $none = ['reason' => 'visiting', 'check_disciplinary' => 'none'];
+        $this->log($this->operator, ['reason' => 'visiting', 'decision' => 'not_accepted', 'deny_reason' => 'rating'])->assertSessionHasErrors('check_disciplinary');
+        $this->log($this->operator, $none)->assertSessionHasErrors('decision');
+        $this->log($this->operator, $none + ['decision' => 'approved'])->assertSessionHasErrors('decision');
+        $this->log($this->operator, $none + ['decision' => 'not_accepted'])->assertSessionHasErrors('deny_reason');
+        $this->log($this->operator, $none + ['decision' => 'not_accepted', 'deny_reason' => 'not_emea'])->assertSessionHasErrors('deny_reason');
+        $this->log($this->operator, $none + ['decision' => 'accepted'])->assertSessionHasErrors('requirements');
+        $this->log($this->operator, ['reason' => 'visiting', 'decision' => 'accepted', 'check_disciplinary' => 'found'] + ['requirements' => self::VISIT_OK['requirements']])->assertSessionHasErrors('decision');
+        $this->log($this->operator, $none + ['decision' => 'not_accepted', 'deny_reason' => 'disciplinary'])->assertSessionHasErrors('deny_reason');
+        $this->assertSame(0, VatssaTerminalQuery::count());
+
+        $this->log($this->operator, ['reason' => 'visiting', 'check_disciplinary' => 'found', 'decision' => 'not_accepted', 'deny_reason' => 'disciplinary'])->assertSessionHasNoErrors();
+        $this->log($this->operator, ['reason' => 'visiting', 'decision' => 'accepted'] + self::VISIT_OK)->assertSessionHasNoErrors();
+        [$denied, $accepted] = VatssaTerminalQuery::orderBy('id')->get()->all();
+        $this->assertSame(['not_accepted', 'found', null], [$denied->decision, $denied->check_disciplinary, $denied->requirements]);
+        $this->assertSame(['accepted', 'none', ['rating', 'current', 'hours', 'currency']], [$accepted->decision, $accepted->check_disciplinary, $accepted->requirements]);
+        $this->actingAs($this->operator)->get(route('vatssa.terminal.show', $denied))->assertSee('Disciplinary history in the last 12 months (TVCP 6.1(d))', false);
+        $this->actingAs($this->operator)->get(route('vatssa.terminal.show', $accepted))->assertSee('Holds S3 or higher (TVCP 6.1).');
 
         $this->log($this->operator, ['reason' => 'staff_check', 'decision' => 'approved', 'deny_reason' => 'other', 'previous_region' => 'EMEA'])->assertSessionHasNoErrors();
         $staff = VatssaTerminalQuery::where('reason', 'staff_check')->sole();
         $this->assertNull($staff->decision);
         $this->assertNull($staff->deny_reason);
         $this->assertNull($staff->previous_region);
+        $this->assertNull($staff->check_disciplinary);
+    }
+
+    #[Test]
+    public function a_transfer_needs_both_checks_and_cannot_be_accepted_against_them(): void
+    {
+        $from = ['reason' => 'transfer_in', 'previous_region' => 'EMEA', 'previous_division' => 'EUD', 'send_email' => '0'];
+        $this->log($this->operator, $from + ['decision' => 'approved', 'requirements' => self::TRANSFER_OK['requirements']])->assertSessionHasErrors(['check_disciplinary', 'check_email']);
+        $this->log($this->operator, $from + ['decision' => 'approved', 'check_email' => 'yes', 'check_disciplinary' => 'found', 'requirements' => self::TRANSFER_OK['requirements']])->assertSessionHasErrors('decision');
+        $this->log($this->operator, $from + ['decision' => 'approved', 'check_email' => 'no', 'check_disciplinary' => 'none', 'requirements' => self::TRANSFER_OK['requirements']])->assertSessionHasErrors('decision');
+        $this->log($this->operator, $from + ['decision' => 'approved', 'check_disciplinary' => 'none', 'check_email' => 'yes', 'requirements' => ['hours' => '1', 'ninety_days' => '0']])->assertSessionHasErrors('requirements');
+        $this->log($this->operator, $from + ['decision' => 'denied', 'deny_reason' => 'disciplinary', 'check_disciplinary' => 'none', 'check_email' => 'yes'])->assertSessionHasErrors('deny_reason');
+        $this->log($this->operator, $from + ['decision' => 'denied', 'deny_reason' => 'email_mismatch', 'check_disciplinary' => 'none', 'check_email' => 'yes'])->assertSessionHasErrors('deny_reason');
+        $this->assertSame(0, VatssaTerminalQuery::count());
+
+        $this->log($this->operator, $from + ['decision' => 'denied', 'deny_reason' => 'ninety_days', 'check_disciplinary' => 'none', 'check_email' => 'yes'])->assertSessionHasNoErrors();
+        $this->assertSame(['ninety_days', 'none', 'yes'], [VatssaTerminalQuery::sole()->deny_reason, VatssaTerminalQuery::sole()->check_disciplinary, VatssaTerminalQuery::sole()->check_email]);
+    }
+
+    #[Test]
+    public function opened_in_error_must_be_explained_and_says_so_in_the_comment(): void
+    {
+        $this->log($this->operator, ['reason' => 'staff_check', 'opened_in_error' => '1'])->assertSessionHasErrors('opened_in_error_reason');
+        $this->assertSame(0, VatssaTerminalQuery::count());
+        $this->log($this->operator, ['reason' => 'staff_check', 'opened_in_error' => '1', 'opened_in_error_reason' => 'Typed 1768272 instead of 1768227'])->assertSessionHasNoErrors();
+        $query = VatssaTerminalQuery::sole();
+        $this->assertTrue($query->opened_in_error);
+        $this->assertSame('Typed 1768272 instead of 1768227', $query->opened_in_error_reason);
+        $this->actingAs($this->operator)->get(route('vatssa.terminal.show', $query))->assertSee('Typed 1768272 instead of 1768227');
+        $this->assertSame('SSA - Profile viewed in error due to typed 1768272 instead of 1768227.',
+            VatssaTerminal::draftComment(['opened_in_error' => '1', 'opened_in_error_reason' => 'Typed 1768272 instead of 1768227.']));
+    }
+
+    #[Test]
+    public function an_unusual_rating_change_needs_a_why(): void
+    {
+        $this->log($this->operator, ['rating' => ['from' => 'S2', 'to' => 'S1']])->assertSessionHasErrors('rating.why');
+        $this->log($this->operator, ['rating' => ['from' => 'S2', 'to' => 'S1', 'why' => 'Rating restored after an appeal']])->assertSessionHasNoErrors();
+        $this->log($this->operator, ['rating' => ['from' => 'I3', 'to' => 'C3']])->assertSessionHasNoErrors();
+        $this->assertSame(2, VatssaTerminalQuery::count());
     }
 
     #[Test]
@@ -424,33 +480,43 @@ class VatssaTerminalTest extends TestCase
     public function the_comment_is_written_from_the_form_and_always_starts_with_ssa(): void
     {
         $draft = fn (array $input) => VatssaTerminal::draftComment($input);
-        $rating = fn (string $from, string $to, bool $ft = false) => $draft(['reason' => 'rating_update', 'rating' => ['from' => $from, 'to' => $to, 'fast_track' => $ft ? '1' : '0']]);
+        $rating = fn (string $from, string $to, bool $ft = false, string $why = '') => $draft(['reason' => 'rating_update', 'rating' => ['from' => $from, 'to' => $to, 'fast_track' => $ft ? '1' : '0', 'why' => $why]]);
 
-        $this->assertSame('SSA - Rating changed from OBS to S1 after a successful checkride, theory exam and mentoring sessions.', $rating('OBS', 'S1'));
-        $this->assertSame('SSA - Rating changed from S1 to S2 after a successful CPT, theory exam and mentoring sessions.', $rating('S1', 'S2'));
-        $this->assertSame('SSA - Rating changed from S1 to S2 under the Fast Track Path Policy.', $rating('S1', 'S2', true));
-        $this->assertSame('SSA - Rating changed from I1 to C1: member no longer on the ATC Training Team.', $rating('I1', 'C1'));
-        $this->assertSame('SSA - Rating changed from C1 to I1: member appointed as an ATC Training Instructor.', $rating('C1', 'I1'));
-        $this->assertSame('SSA - Rating changed from S2 to S1.', $rating('S2', 'S1'));
+        $this->assertSame('SSA - Rating Upgrade from OBS to S1 after successfully passing the Theory Exam, Mentor Sessions and Checkride.', $rating('OBS', 'S1'));
+        $this->assertSame('SSA - Rating Upgrade from S1 to S2 after successfully passing the Theory Exam, Mentor Sessions and Controller Practical Test (CPT).', $rating('S1', 'S2'));
+        $this->assertSame("SSA - Rating Upgrade from OBS to S1 after successfully passing an Introductory Session and the Theory Exam, as per the Division's Fast Track Path Policy.", $rating('OBS', 'S1', true));
+        $this->assertSame("SSA - Rating Upgrade from S1 to S2 as per the Division's Fast Track Path Policy to allow for the Candidate to Solo for an S3 Rating.", $rating('S1', 'S2', true));
+        $this->assertSame("SSA - Rating Upgrade from S2 to S3 as per the Division's Fast Track Path Policy, following License Validation, S1 Theory Exam and S3 Checkride.", $rating('S2', 'S3', true));
+        $this->assertSame('SSA - Rating Update from C1 to I1 as Member has been designated as an ATC Training Instructor. Member to retain Rating for as long as he maintains his duties within the ATC Training Department.', $rating('C1', 'I1'));
+        $this->assertSame('SSA - Instructor Rating (I1) removed as member is no longer an active member of the ATC Training Team. Changed to his previous permanent rating of C1.', $rating('I1', 'C1'));
+        $this->assertSame('SSA - Instructor Rating (I3) removed as member is no longer an active member of the ATC Training Team. Changed to his previous permanent rating of C3.', $rating('I3', 'C3'));
+        $this->assertSame("SSA - Rating Update from C1 to C3 in recognition for the members' extraordinary contribution to the Division and its community in the last few years as determined by the Divisional Leadership Team.", $rating('C1', 'C3'));
+        $this->assertStringEndsWith('after which it will revert to a C3 Rating.', $rating('I1', 'I3'));
+        $this->assertSame('SSA - Rating changed from S2 to S1. This is due to rating restored after an appeal.', $rating('S2', 'S1', false, 'Rating restored after an appeal'));
 
-        $this->assertSame('SSA - User division changed from UK to VATSSA after a written request by email. Member informed by email.',
+        $this->assertSame('SSA - User division changed from UK to VATSSA after a written request from the member by email. Member informed of the outcome by email.',
             $draft(['reason' => 'transfer_in', 'decision' => 'approved', 'previous_division' => 'uk', 'send_email' => '1']));
-        $this->assertSame('SSA - User requested a transfer to VATSSA but was denied: disciplinary history in the last 12 months (TVCP 5.4).',
-            $draft(['reason' => 'transfer_in', 'decision' => 'denied', 'deny_reason' => 'disciplinary']));
-        $this->assertSame('SSA - User requested a transfer to VATSSA but was denied: the request is a region transfer and must be made through myVATSIM.',
+        $this->assertSame('SSA - User division changed from UK to VATSSA after a written request from the member by email.',
+            $draft(['reason' => 'transfer_in', 'decision' => 'approved', 'previous_division' => 'uk']));
+        $this->assertSame('SSA - User requested a transfer to VATSSA via email but was denied: disciplinary history in the last 12 months (TVCP 5.4). Member informed by email.',
+            $draft(['reason' => 'transfer_in', 'decision' => 'denied', 'deny_reason' => 'disciplinary', 'send_email' => '1']));
+        $this->assertSame('SSA - User requested a transfer to VATSSA via email but was denied: the request is a region transfer and must be made through myVATSIM. It was not realized until after the Terminal profile was opened.',
             $draft(['reason' => 'transfer_in', 'decision' => 'denied', 'deny_reason' => 'not_emea']));
-        $this->assertSame('SSA - User requested a transfer to VATSSA but was denied: account under 90 days old.',
+        $this->assertSame('SSA - User requested a transfer to VATSSA via email but was denied: account under 90 days old.',
             $draft(['reason' => 'transfer_in', 'decision' => 'denied', 'deny_reason' => 'other', 'deny_other' => 'account under 90 days old.']));
         $this->assertSame('SSA - User requested to visit VATSSA, and checked CERT for disciplinary history. Accepted.', $draft(['reason' => 'visiting', 'decision' => 'accepted']));
-        $this->assertSame('SSA - User requested to visit VATSSA but was consequently denied: disciplinary history in the last 12 months (TVCP 5.4).',
+        $this->assertSame('SSA - User requested to visit VATSSA but was consequently denied: disciplinary history in the last 12 months (TVCP 6.1(d)).',
             $draft(['reason' => 'visiting', 'decision' => 'not_accepted', 'deny_reason' => 'disciplinary']));
-        $this->assertSame('SSA - Profile viewed to determine staff eligibility.', $draft(['reason' => 'staff_check']));
+        $this->assertSame("SSA - Profile viewed to determine staff eligibility, following this member's staff application in SSA.", $draft(['reason' => 'staff_check']));
         $this->assertSame('SSA - Profile viewed to determine whether the member is under 13.', $draft(['reason' => 'other', 'reason_other' => 'Whether the member is under 13.']));
         $this->assertSame('SSA - Profile viewed in error.', $draft(['reason' => 'staff_check', 'opened_in_error' => '1']));
         $this->assertSame('', $draft([]));
+        foreach (array_keys(VatssaTerminal::DENY_REASONS) as $reason) {
+            $this->assertStringNotContainsString('Terminal log', $draft(['reason' => 'transfer_in', 'decision' => 'denied', 'deny_reason' => $reason, 'deny_other' => 'x']));
+        }
 
         // Further actions add their own sentence with the why.
-        $this->assertSame('SSA - Profile viewed to determine staff eligibility. Division changed from EUD/GER to SSA: moved back after a mistake. Referred to VATSIM Membership: member may be under 13. Asked to reapply in June.',
+        $this->assertSame("SSA - Profile viewed to determine staff eligibility, following this member's staff application in SSA. Division changed from EUD/GER to SSA: moved back after a mistake. Referred to VATSIM Membership: member may be under 13. Asked to reapply in June.",
             $draft(['reason' => 'staff_check', 'actions' => [
                 'referred_membership' => ['on' => '1', 'note' => 'member may be under 13.'],
                 'division_change' => ['on' => '1', 'from' => 'eud', 'from_sub' => 'ger', 'to' => 'ssa', 'note' => 'moved back after a mistake'],
@@ -469,7 +535,7 @@ class VatssaTerminalTest extends TestCase
         $body = ['reason' => 'staff_check'];
         $this->actingAs($this->withRole('mentor'))->postJson(route('vatssa.terminal.comment-draft'), $body)->assertForbidden();
         $this->actingAs($this->operator)->postJson(route('vatssa.terminal.comment-draft'), $body)
-            ->assertOk()->assertExactJson(['text' => 'SSA - Profile viewed to determine staff eligibility.']);
+            ->assertOk()->assertExactJson(['text' => "SSA - Profile viewed to determine staff eligibility, following this member's staff application in SSA."]);
     }
 
     #[Test]

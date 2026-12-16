@@ -15,7 +15,8 @@ class VatssaTerminalQuery extends Model
     protected $table = 'vatssa_terminal_queries';
 
     protected $fillable = [
-        'cid', 'member_name', 'reason', 'reason_other', 'opened_in_error', 'decision', 'deny_reason', 'deny_other',
+        'cid', 'member_name', 'reason', 'reason_other', 'opened_in_error', 'opened_in_error_reason', 'decision', 'deny_reason', 'deny_other',
+        'check_disciplinary', 'check_email', 'requirements',
         'previous_region', 'previous_division', 'previous_subdivision', 'email_sent_at', 'notes', 'opened_by', 'opened_at', 'source',
     ];
 
@@ -23,6 +24,7 @@ class VatssaTerminalQuery extends Model
         'opened_in_error' => 'boolean',
         'opened_at' => 'datetime',
         'email_sent_at' => 'datetime',
+        'requirements' => 'array',
     ];
 
     public function actions(): HasMany
