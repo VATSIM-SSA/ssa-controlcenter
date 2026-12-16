@@ -72,7 +72,7 @@
         @endif
     </div>
     @if($queries->hasPages())
-        <div class="card-footer">{{ $queries->links() }}</div>
+        <div class="card-footer">{{ $queries->links('pagination::bootstrap-5') }}</div>
     @endif
 </div>
 @endsection

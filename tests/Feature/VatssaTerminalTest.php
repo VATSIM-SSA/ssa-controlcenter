@@ -86,6 +86,17 @@ class VatssaTerminalTest extends TestCase
     }
 
     #[Test]
+    public function the_log_pages_with_bootstrap_links(): void
+    {
+        foreach (range(1, 51) as $i) {
+            VatssaTerminalQuery::create(['cid' => 1500000 + $i, 'reason' => 'staff_check', 'opened_by' => $this->operator->id, 'opened_at' => now()->subMinutes($i)]);
+        }
+        // CC has no Tailwind: the default paginator renders a giant unstyled arrow.
+        $this->actingAs($this->operator)->get(route('vatssa.terminal.index'))->assertOk()
+            ->assertSee('class="pagination"', false)->assertDontSee('relative inline-flex', false);
+    }
+
+    #[Test]
     public function the_role_is_not_held_by_admin_but_admin_has_every_right(): void
     {
         $this->assertFalse($this->admin->hasRole('terminal-operator'));
