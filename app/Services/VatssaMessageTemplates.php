@@ -11,7 +11,8 @@ use App\Models\VatssaMessageTemplate;
  * Placeholders: {first_name} {student} {rating} {area} {course_link} {platform_link} {wait}
  * {mentor} {reason} {pause_until} {attempts} {exam} {moodle_step} {deadline}. Paragraphs are
  * separated by a blank line. Who gets one is decided by the caller: mentor_released,
- * student_paused and student_resumed go to the mentor, every other one to the student.
+ * student_paused and student_resumed go to the mentor, terminal_transfer_* to the address a
+ * transfer request came from (VatssaTerminal), every other one to the student.
  */
 class VatssaMessageTemplates
 {
@@ -113,6 +114,18 @@ class VatssaMessageTemplates
             'label' => 'Extra exam attempts granted',
             'subject' => 'Extra exam attempts',
             'body' => "You have been given {attempts} more attempt(s) at the {exam} theory exam: {course_link}\n\nThere must still be at least 24 hours between attempts.",
+        ],
+        // Daniël, 11 Dec: the Terminal log emails the outcome of a transfer in, to the address the
+        // request came from. Placeholders: {first_name} {reason} {website_link} {training_link} {discord_link}.
+        'terminal_transfer_successful' => [
+            'label' => 'Terminal: transfer in successful',
+            'subject' => 'Your transfer to VATSSA',
+            'body' => "Your transfer request to VATSIM Sub-Saharan Africa (VATSSA) has been processed and was successful. Your VATSIM division should update within 48 hours.\n\nFeel free to visit our [website]({website_link}), [request training]({training_link}) or join our [Discord server]({discord_link}).\n\nWelcome aboard.\n\nVATSSA Membership",
+        ],
+        'terminal_transfer_unsuccessful' => [
+            'label' => 'Terminal: transfer in unsuccessful',
+            'subject' => 'Your transfer request to VATSSA',
+            'body' => "Your transfer request to VATSIM Sub-Saharan Africa (VATSSA) has been processed but was unsuccessful.\n\n{reason}\n\nIf you have questions, reply to this email.\n\nVATSSA Membership",
         ],
     ];
 

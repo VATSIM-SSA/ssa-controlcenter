@@ -107,6 +107,7 @@
         @endif
 
         @include('vatssa.sidebar.groups') {{-- VATSSA --}}
+        @include('vatssa.sidebar.terminal') {{-- VATSSA --}}
 
         {{-- Nav Item - Pages Collapse Menu --}}
         @php
@@ -132,12 +133,12 @@
 
 
 
-        @if(auth()->user()->can('fir.management.reports.view') || auth()->user()->can('viewFeedback', \App\Models\ManagementReport::class))
+        @if(auth()->user()->can('fir.management.reports.view') || auth()->user()->can('viewFeedback', \App\Models\ManagementReport::class) || auth()->user()->can('vatssa.terminal.view')) {{-- VATSSA: Membership statistics --}}
             {{-- Divider --}}
             <div class="sidebar-divider"></div>
 
             {{-- Nav Item - Pages Collapse Menu --}}
-            <x-sidebar.section icon="fa-clipboard-list" title="Reports" :active="Route::is('reports.trainings') || Route::is('reports.training.area') || Route::is('reports.activities') || Route::is('reports.activities.area') || Route::is('reports.mentors') || Route::is('reports.access') || Route::is('reports.feedback')" id="collapseTwo">
+            <x-sidebar.section icon="fa-clipboard-list" title="Reports" :active="Route::is('reports.trainings') || Route::is('reports.training.area') || Route::is('reports.activities') || Route::is('reports.activities.area') || Route::is('reports.mentors') || Route::is('reports.access') || Route::is('reports.feedback') || Route::is('vatssa.terminal.stats*')" id="collapseTwo">
 
                 @can('training.statistics.view')
                     <x-sidebar.item :href="route('reports.trainings')" title="Training Statistics" collapse />
@@ -160,6 +161,10 @@
 
                 @can('viewFeedback', \App\Models\ManagementReport::class)
                     <x-sidebar.item :href="route('reports.feedback')" title="Feedback" collapse />
+                @endcan
+
+                @can('vatssa.terminal.view') {{-- VATSSA --}}
+                    <x-sidebar.item :href="route('vatssa.terminal.stats')" title="Membership statistics" collapse />
                 @endcan
 
             </x-sidebar.section>

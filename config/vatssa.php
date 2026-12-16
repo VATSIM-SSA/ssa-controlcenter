@@ -36,4 +36,12 @@ return [
 
     // Reply-To when the training's area has no contact email.
     'reply_to_default' => env('VATSSA_REPLY_TO', 'atc.training@vatssa.com'),
+
+    // Terminal log: the transfer outcome emails. Unset reply_to: the mailer's own From.
+    'terminal' => [
+        'reply_to' => env('VATSSA_TERMINAL_REPLY_TO'),
+        'website_url' => env('VATSSA_WEBSITE_URL', 'https://vatssa.com'),
+        // The Discord invite. Unset: the email links the website instead.
+        'discord_url' => env('VATSSA_DISCORD_INVITE'),
+    ],
 ];
