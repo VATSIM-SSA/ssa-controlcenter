@@ -113,9 +113,6 @@
                             </div>
                         </div>
                         @error('rating.to')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
-                        <input name="rating[requested_by]" inputmode="numeric" aria-label="Requested by" class="form-control mt-2 @error('rating.requested_by') is-invalid @enderror" style="width: 16rem"
-                               placeholder="Requested by (VATSIM ID, optional)" value="{{ $oldRating['requested_by'] ?? '' }}">
-                        @error('rating.requested_by')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
 
                     <div data-show-reason="transfer_in">
@@ -132,13 +129,16 @@
                             <div class="d-flex flex-wrap gap-2">
                                 <input id="previous_region" name="previous_region" aria-label="Region" class="form-control text-uppercase @error('previous_region') is-invalid @enderror" style="width: 7rem" value="{{ old('previous_region', 'EMEA') }}" maxlength="8" placeholder="Region">
                                 <input id="previous_division" name="previous_division" aria-label="Division" class="form-control text-uppercase @error('previous_division') is-invalid @enderror" style="width: 7rem" value="{{ old('previous_division') }}" maxlength="10" placeholder="Division">
-                                <input id="previous_subdivision" name="previous_subdivision" aria-label="Subdivision" class="form-control text-uppercase" style="width: 9rem" value="{{ old('previous_subdivision') }}" maxlength="10" placeholder="Subdivision">
+                                <input id="previous_subdivision" name="previous_subdivision" aria-label="vACC" class="form-control text-uppercase" style="width: 9rem" value="{{ old('previous_subdivision') }}" maxlength="10" placeholder="vACC">
                             </div>
                             @error('previous_region')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
                             @error('previous_division')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
                             <p class="text-warning small mt-2 mb-0" id="notEmea" hidden>Outside EMEA. A region transfer is denied and referred to myVATSIM.</p>
                             <span class="form-label small text-secondary d-block mb-1 mt-3">Changed to</span>
-                            <input id="division_to" name="division_to" aria-label="Changed to division" class="form-control text-uppercase" style="width: 7rem" value="{{ old('division_to', $owner) }}" maxlength="10">
+                            <div class="d-flex flex-wrap gap-2">
+                                <input id="division_to" name="division_to" aria-label="Changed to division" class="form-control text-uppercase" style="width: 7rem" value="{{ old('division_to', $owner) }}" maxlength="10" placeholder="Division">
+                                <input id="subdivision_to" name="subdivision_to" aria-label="Changed to vACC" class="form-control text-uppercase" style="width: 9rem" value="{{ old('subdivision_to') }}" maxlength="9" placeholder="vACC (optional)">
+                            </div>
                         </div>
 
                         <div class="tl-sub" data-show-decision="denied" style="max-width: 36rem">
@@ -188,7 +188,8 @@
                     </div>
 
                     <div data-show-reason="other" style="max-width: 36rem">
-                        <input id="reason_other" name="reason_other" aria-label="Why was it opened?" class="form-control @error('reason_other') is-invalid @enderror" value="{{ old('reason_other') }}" maxlength="255" placeholder="Why was it opened?">
+                        <label for="reason_other" class="form-label small text-secondary mb-1">Profile viewed to determine …</label>
+                        <input id="reason_other" name="reason_other" class="form-control @error('reason_other') is-invalid @enderror" value="{{ old('reason_other') }}" maxlength="255" placeholder="e.g. whether the member is under 13">
                         @error('reason_other')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
 
@@ -214,25 +215,31 @@
                                     @unless($spec['used'])<div class="text-secondary small fw-normal">Not normally used</div>@endunless
                                 </div>
                                 <div>
-                                    @if(in_array('from', $spec['fields'], true))
+                                    @if($type === 'rating_change')
                                         <div class="d-flex gap-2 align-items-center flex-wrap">
                                             @foreach(['from' => 'From', 'to' => 'To'] as $field => $fieldLabel)
                                                 @if(! $loop->first)<span class="text-secondary">→</span>@endif
-                                                @if($type === 'rating_change')
-                                                    <select name="actions[{{ $type }}][{{ $field }}]" class="form-select form-select-sm" style="width: 6.5rem" aria-label="{{ $fieldLabel }}">
-                                                        <option value="">{{ $fieldLabel }}</option>
-                                                        @foreach($ratings as $r)<option @selected(($row[$field] ?? '') === $r)>{{ $r }}</option>@endforeach
-                                                    </select>
-                                                @else
-                                                    <input name="actions[{{ $type }}][{{ $field }}]" class="form-control form-control-sm text-uppercase" style="width: 6.5rem" placeholder="{{ $fieldLabel }}" value="{{ $row[$field] ?? '' }}" maxlength="20" aria-label="{{ $fieldLabel }}">
-                                                @endif
+                                                <select name="actions[rating_change][{{ $field }}]" class="form-select form-select-sm" style="width: 6.5rem" aria-label="Rating {{ strtolower($fieldLabel) }}">
+                                                    <option value="">{{ $fieldLabel }}</option>
+                                                    @foreach($ratings as $r)<option @selected(($row[$field] ?? '') === $r)>{{ $r }}</option>@endforeach
+                                                </select>
                                             @endforeach
                                         </div>
-                                        @error("actions.$type.to")<div class="text-danger small">{{ $message }}</div>@enderror
+                                    @elseif($type === 'division_change')
+                                        <div class="d-flex gap-2 align-items-center flex-wrap">
+                                            <span class="tl-hint" style="width: 2.5rem">From</span>
+                                            <input name="actions[division_change][from]" class="form-control form-control-sm text-uppercase" style="width: 6.5rem" placeholder="Division" aria-label="From division" value="{{ $row['from'] ?? '' }}" maxlength="10">
+                                            <input name="actions[division_change][from_sub]" class="form-control form-control-sm text-uppercase" style="width: 6.5rem" placeholder="vACC" aria-label="From vACC" value="{{ $row['from_sub'] ?? '' }}" maxlength="9">
+                                        </div>
+                                        <div class="d-flex gap-2 align-items-center flex-wrap mt-2">
+                                            <span class="tl-hint" style="width: 2.5rem">To</span>
+                                            <input name="actions[division_change][to]" class="form-control form-control-sm text-uppercase" style="width: 6.5rem" placeholder="Division" aria-label="To division" value="{{ $row['to'] ?? $owner }}" maxlength="10">
+                                            <input name="actions[division_change][to_sub]" class="form-control form-control-sm text-uppercase" style="width: 6.5rem" placeholder="vACC" aria-label="To vACC" value="{{ $row['to_sub'] ?? '' }}" maxlength="9">
+                                        </div>
                                     @endif
-                                    @php($noteRequired = ! $spec['used'] || $type === 'other')
-                                    <input name="actions[{{ $type }}][note]" aria-label="Note" class="form-control form-control-sm {{ count($spec['fields']) ? 'mt-2' : '' }} @error("actions.$type.note") is-invalid @enderror" maxlength="500"
-                                           placeholder="{{ $type === 'other' ? 'What did you do?' : ($noteRequired ? 'Why? (required)' : 'Note (optional)') }}" value="{{ $row['note'] ?? '' }}">
+                                    @error("actions.$type.to")<div class="text-danger small">{{ $message }}</div>@enderror
+                                    <input name="actions[{{ $type }}][note]" aria-label="Why" class="form-control form-control-sm {{ in_array($type, ['rating_change', 'division_change'], true) ? 'mt-2' : '' }} @error("actions.$type.note") is-invalid @enderror" maxlength="500"
+                                           placeholder="{{ $type === 'other' ? 'What did you do, and why?' : 'Why?' }}" value="{{ $row['note'] ?? '' }}" data-action-why>
                                     @error("actions.$type.note")<div class="invalid-feedback">{{ $message }}</div>@enderror
                                     @error("actions.$type.on")<div class="text-danger small">{{ $message }}</div>@enderror
                                 </div>
@@ -354,7 +361,7 @@
     function draft() {
         var box = q('[data-comment]');
         var data = new FormData(form);
-        var sig = JSON.stringify(Array.from(data.entries()).filter(function (e) { return !/^(actions|comment|notes|_token)/.test(e[0]); }));
+        var sig = JSON.stringify(Array.from(data.entries()).filter(function (e) { return !/^(comment|notes|_token)/.test(e[0]); }));
         if (sig === lastSignature) { return; }
         lastSignature = sig;
         fetch(draftUrl, { method: 'POST', body: data, headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
@@ -426,12 +433,13 @@
         if (e.target.closest('[data-when-change]')) { e.preventDefault(); q('[data-when-box]').hidden = false; q('#opened_at').focus(); refresh(); }
         if (e.target.closest('[data-redraft]')) { q('[data-comment]').value = drafted; refresh(); }
         var remove = e.target.closest('[data-remove]');
-        if (remove) { setOn(remove.closest('[data-action]').getAttribute('data-action'), false); refresh(); }
+        if (remove) { setOn(remove.closest('[data-action]').getAttribute('data-action'), false); refresh(); draft(); }
         var add = e.target.closest('[data-add-type]');
         if (add) {
             var type = add.getAttribute('data-add-type');
             setOn(type, true);
             refresh();
+            draft();
             var focus = row(type).querySelector('select, input:not([type=hidden])');
             if (focus) { focus.focus(); }
         }
@@ -441,8 +449,14 @@
         if (e.target.matches('[data-reason]')) { go(hasDetails(reason()) ? 'details' : 'done'); return; }
         if (e.target === q('#opened_in_error') && steps.done.classList.contains('is-active')) { lastSignature = null; draft(); }
         refresh();
+        if (e.target.closest('[data-action]')) { draft(); }
     });
-    form.addEventListener('input', function (e) { if (e.target === region || e.target.matches('[data-comment]')) { refresh(); } });
+    // Typing in a further action rewrites the comment a moment after the last key.
+    var timer = null;
+    form.addEventListener('input', function (e) {
+        if (e.target === region || e.target.matches('[data-comment]')) { refresh(); }
+        if (e.target.closest('[data-action]')) { clearTimeout(timer); timer = setTimeout(draft, 400); }
+    });
     q('#cid').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); steps.member.querySelector('[data-next]').click(); } });
 
     q('[data-copy]').addEventListener('click', function (e) {

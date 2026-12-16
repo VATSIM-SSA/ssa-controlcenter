@@ -94,7 +94,7 @@ class VatssaTerminalTest extends TestCase
         $member = User::factory()->create(['id' => 1500200]);
         $this->log($this->operator, [
             'cid' => 1500200, 'member_name' => '',
-            'rating' => ['from' => 'S1', 'to' => 'S2', 'requested_by' => '1500300', 'fast_track' => '0'],
+            'rating' => ['from' => 'S1', 'to' => 'S2', 'fast_track' => '0'],
             'comment' => 'SSA - Rating changed from S1 to S2 after a successful CPT, theory exam and mentoring sessions.',
             'actions' => ['dupe_check' => ['on' => '0']],
         ])->assertRedirect()->assertSessionHas('success');
@@ -105,7 +105,7 @@ class VatssaTerminalTest extends TestCase
         $this->assertNull($query->decision);
         $this->assertEqualsCanonicalizing(['comment', 'rating_change'], $query->actions->pluck('type')->all());
         $rating = $query->actions->firstWhere('type', 'rating_change');
-        $this->assertSame(['S1', 'S2', 1500300, false], [$rating->from_value, $rating->to_value, (int) $rating->requested_by, $rating->fast_track]);
+        $this->assertSame(['S1', 'S2', null, false], [$rating->from_value, $rating->to_value, $rating->requested_by, $rating->fast_track]);
         $this->assertStringStartsWith('SSA - Rating changed', $query->actions->firstWhere('type', 'comment')->comment_text);
         Mail::assertNothingSent();
 
@@ -118,7 +118,6 @@ class VatssaTerminalTest extends TestCase
     {
         $this->log($this->operator, ['rating' => []])->assertSessionHasErrors('rating.to');
         $this->log($this->operator, ['rating' => ['from' => 'S2', 'to' => 'S2']])->assertSessionHasErrors('rating.to');
-        $this->log($this->operator, ['rating' => ['from' => 'S1', 'to' => 'S2', 'requested_by' => 'abc']])->assertSessionHasErrors('rating.requested_by');
         $this->assertSame(0, VatssaTerminalQuery::count());
     }
 
@@ -130,22 +129,25 @@ class VatssaTerminalTest extends TestCase
     }
 
     #[Test]
-    public function further_actions_need_their_details_and_cannot_repeat_the_reasons_own(): void
+    public function further_actions_need_a_why_and_cannot_repeat_the_reasons_own(): void
     {
         $staff = ['reason' => 'staff_check'];
         $this->log($this->operator, ['reason' => 'other'])->assertSessionHasErrors('reason_other');
-        $this->log($this->operator, $staff + ['actions' => ['dupe_check' => ['on' => '1']]])->assertSessionHasErrors('actions.dupe_check.note');
-        $this->log($this->operator, $staff + ['actions' => ['referred_pilot_training' => ['on' => '1']]])->assertSessionHasErrors('actions.referred_pilot_training.note');
-        $this->log($this->operator, $staff + ['actions' => ['subdivision_change' => ['on' => '1', 'from' => 'A', 'to' => 'B']]])->assertSessionHasErrors('actions.subdivision_change.note');
-        $this->log($this->operator, $staff + ['actions' => ['other' => ['on' => '1']]])->assertSessionHasErrors('actions.other.note');
-        $this->log($this->operator, $staff + ['actions' => ['rating_change' => ['on' => '1', 'from' => 'S2', 'to' => 'S2']]])->assertSessionHasErrors('actions.rating_change.to');
+        foreach (['dupe_check', 'referred_pilot_training', 'referred_membership', 'other'] as $type) {
+            $this->log($this->operator, $staff + ['actions' => [$type => ['on' => '1']]])->assertSessionHasErrors("actions.{$type}.note");
+        }
+        $this->log($this->operator, $staff + ['actions' => ['rating_change' => ['on' => '1', 'from' => 'S2', 'to' => 'S2', 'note' => 'x']]])->assertSessionHasErrors('actions.rating_change.to');
+        $this->log($this->operator, $staff + ['actions' => ['division_change' => ['on' => '1', 'note' => 'x']]])->assertSessionHasErrors('actions.division_change.to');
         // A rating upgrade already records its rating change.
-        $this->log($this->operator, ['rating' => ['from' => 'S1', 'to' => 'S2'], 'actions' => ['rating_change' => ['on' => '1', 'from' => 'S1', 'to' => 'S2']]])
+        $this->log($this->operator, ['rating' => ['from' => 'S1', 'to' => 'S2'], 'actions' => ['rating_change' => ['on' => '1', 'from' => 'S1', 'to' => 'S2', 'note' => 'x']]])
             ->assertSessionHasErrors('actions.rating_change.on');
-        $this->assertSame(0, VatssaTerminalQuery::count());
+        // Subdivision change is gone: ignored if posted.
+        $this->log($this->operator, $staff + ['actions' => ['subdivision_change' => ['on' => '1', 'from' => 'A', 'to' => 'B']]])->assertSessionHasNoErrors();
+        $this->assertSame(0, VatssaTerminalQuery::sole()->actions()->count());
+        VatssaTerminalQuery::query()->delete();
 
         $this->log($this->operator, ['reason' => 'other', 'reason_other' => 'Suspected underage', 'actions' => [
-            'referred_membership' => ['on' => '1'],
+            'referred_membership' => ['on' => '1', 'note' => 'member may be under 13'],
             'dupe_check' => ['on' => '1', 'note' => 'Asked by VATSIM Membership'],
             'comment' => ['on' => '1'], // not a further action: ignored
         ]])->assertSessionHasNoErrors();
@@ -155,12 +157,27 @@ class VatssaTerminalTest extends TestCase
     }
 
     #[Test]
+    public function a_division_change_keeps_division_and_vacc_on_both_sides(): void
+    {
+        $this->log($this->operator, ['reason' => 'staff_check', 'actions' => ['division_change' => [
+            'on' => '1', 'from' => 'eud', 'from_sub' => 'ger', 'to' => '', 'to_sub' => '', 'note' => 'moved back after a mistake',
+        ]]])->assertSessionHasNoErrors();
+        $action = VatssaTerminalQuery::sole()->actions()->sole();
+        $this->assertSame(['EUD/GER', config('app.owner_code')], [$action->from_value, $action->to_value]);
+
+        $this->log($this->operator, ['reason' => 'transfer_in', 'decision' => 'approved', 'previous_region' => 'EMEA', 'previous_division' => 'EUD',
+            'previous_subdivision' => 'NETH', 'division_to' => 'SSA', 'subdivision_to' => 'ZA', 'send_email' => '0'])->assertSessionHasNoErrors();
+        $auto = VatssaTerminalQuery::where('reason', 'transfer_in')->sole()->actions()->sole();
+        $this->assertSame(['EUD/NETH', 'SSA/ZA'], [$auto->from_value, $auto->to_value]);
+    }
+
+    #[Test]
     public function the_comment_is_kept_as_written_and_no_comment_means_no_comment_action(): void
     {
-        $this->log($this->operator, ['reason' => 'staff_check', 'comment' => '  SSA - Profile checked for staff eligibility. Asked by the DD.  '])->assertSessionHasNoErrors();
+        $this->log($this->operator, ['reason' => 'staff_check', 'comment' => '  SSA - Profile viewed to determine staff eligibility. Asked by the DD.  '])->assertSessionHasNoErrors();
         $this->log($this->operator, ['reason' => 'staff_check', 'comment' => ''])->assertSessionHasNoErrors();
         [$with, $without] = VatssaTerminalQuery::orderBy('id')->with('actions')->get()->all();
-        $this->assertSame('SSA - Profile checked for staff eligibility. Asked by the DD.', $with->actions->sole()->comment_text);
+        $this->assertSame('SSA - Profile viewed to determine staff eligibility. Asked by the DD.', $with->actions->sole()->comment_text);
         $this->assertCount(0, $without->actions);
     }
 
@@ -424,13 +441,23 @@ class VatssaTerminalTest extends TestCase
             $draft(['reason' => 'transfer_in', 'decision' => 'denied', 'deny_reason' => 'not_emea']));
         $this->assertSame('SSA - User requested a transfer to VATSSA but was denied: account under 90 days old.',
             $draft(['reason' => 'transfer_in', 'decision' => 'denied', 'deny_reason' => 'other', 'deny_other' => 'account under 90 days old.']));
-        $this->assertSame('SSA - User requested to visit VATSSA. Accepted.', $draft(['reason' => 'visiting', 'decision' => 'accepted']));
-        $this->assertSame('SSA - User requested to visit VATSSA but was denied: disciplinary history in the last 12 months (TVCP 5.4).',
+        $this->assertSame('SSA - User requested to visit VATSSA, and checked CERT for disciplinary history. Accepted.', $draft(['reason' => 'visiting', 'decision' => 'accepted']));
+        $this->assertSame('SSA - User requested to visit VATSSA but was consequently denied: disciplinary history in the last 12 months (TVCP 5.4).',
             $draft(['reason' => 'visiting', 'decision' => 'not_accepted', 'deny_reason' => 'disciplinary']));
-        $this->assertSame('SSA - Profile checked for staff eligibility.', $draft(['reason' => 'staff_check']));
-        $this->assertSame('SSA - Profile accessed: suspected underage.', $draft(['reason' => 'other', 'reason_other' => 'suspected underage']));
-        $this->assertSame('SSA - Profile opened in error.', $draft(['reason' => 'staff_check', 'opened_in_error' => '1']));
+        $this->assertSame('SSA - Profile viewed to determine staff eligibility.', $draft(['reason' => 'staff_check']));
+        $this->assertSame('SSA - Profile viewed to determine whether the member is under 13.', $draft(['reason' => 'other', 'reason_other' => 'Whether the member is under 13.']));
+        $this->assertSame('SSA - Profile viewed in error.', $draft(['reason' => 'staff_check', 'opened_in_error' => '1']));
         $this->assertSame('', $draft([]));
+
+        // Further actions add their own sentence with the why.
+        $this->assertSame('SSA - Profile viewed to determine staff eligibility. Division changed from EUD/GER to SSA: moved back after a mistake. Referred to VATSIM Membership: member may be under 13. Asked to reapply in June.',
+            $draft(['reason' => 'staff_check', 'actions' => [
+                'referred_membership' => ['on' => '1', 'note' => 'member may be under 13.'],
+                'division_change' => ['on' => '1', 'from' => 'eud', 'from_sub' => 'ger', 'to' => 'ssa', 'note' => 'moved back after a mistake'],
+                'other' => ['on' => '1', 'note' => 'asked to reapply in June'],
+                'dupe_check' => ['on' => '0', 'note' => 'not on'],
+            ]]));
+        $this->assertSame('SSA - Dupe check run.', $draft(['actions' => ['dupe_check' => ['on' => '1']]]));
         foreach (['not_emea', 'disciplinary', 'email_mismatch', 'other', ''] as $reason) {
             $this->assertStringNotContainsString('Terminal log', $draft(['reason' => 'transfer_in', 'decision' => 'denied', 'deny_reason' => $reason, 'deny_other' => 'x']));
         }
@@ -442,7 +469,7 @@ class VatssaTerminalTest extends TestCase
         $body = ['reason' => 'staff_check'];
         $this->actingAs($this->withRole('mentor'))->postJson(route('vatssa.terminal.comment-draft'), $body)->assertForbidden();
         $this->actingAs($this->operator)->postJson(route('vatssa.terminal.comment-draft'), $body)
-            ->assertOk()->assertExactJson(['text' => 'SSA - Profile checked for staff eligibility.']);
+            ->assertOk()->assertExactJson(['text' => 'SSA - Profile viewed to determine staff eligibility.']);
     }
 
     #[Test]

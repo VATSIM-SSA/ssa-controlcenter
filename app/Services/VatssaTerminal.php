@@ -59,17 +59,26 @@ class VatssaTerminal
      */
     public const ACTIONS = [
         'comment' => ['label' => 'Comment added', 'used' => true, 'fields' => []],
-        'rating_change' => ['label' => 'Rating changed', 'used' => true, 'fields' => ['from', 'to', 'fast_track', 'requested_by']],
-        'division_change' => ['label' => 'Division changed', 'used' => true, 'fields' => ['from', 'to']],
+        'rating_change' => ['label' => 'Rating changed', 'used' => true, 'fields' => ['from', 'to']],
+        'division_change' => ['label' => 'Division changed', 'used' => true, 'fields' => ['division']],
         'referred_membership' => ['label' => 'Referred to Membership', 'used' => true, 'fields' => []],
         'other' => ['label' => 'Other', 'used' => true, 'fields' => []],
-        'subdivision_change' => ['label' => 'Subdivision changed', 'used' => false, 'fields' => ['from', 'to']],
         'referred_pilot_training' => ['label' => 'Referred to Pilot Training', 'used' => false, 'fields' => []],
         'dupe_check' => ['label' => 'Dupe check', 'used' => false, 'fields' => []],
     ];
 
     /** Actions that only come from "Add further actions". */
-    public const FURTHER_ACTIONS = ['rating_change', 'division_change', 'referred_membership', 'other', 'subdivision_change', 'referred_pilot_training', 'dupe_check'];
+    public const FURTHER_ACTIONS = ['rating_change', 'division_change', 'referred_membership', 'other', 'referred_pilot_training', 'dupe_check'];
+
+    /** How each further action reads in the terminal comment; its "why" follows. */
+    private const ACTION_COMMENT = [
+        'rating_change' => 'Rating changed from {from} to {to}',
+        'division_change' => 'Division changed from {from} to {to}',
+        'referred_membership' => 'Referred to VATSIM Membership',
+        'referred_pilot_training' => 'Referred to the Pilot Training Department',
+        'dupe_check' => 'Dupe check run',
+        'other' => '',
+    ];
 
     /** The paragraph each deny reason puts into the unsuccessful email. */
     public const DENY_EMAIL_TEXT = [
@@ -102,12 +111,12 @@ class VatssaTerminal
     public static function draftComment(array $input): string
     {
         if (filter_var($input['opened_in_error'] ?? false, FILTER_VALIDATE_BOOL)) {
-            return self::COMMENT_PREFIX . 'Profile opened in error.';
+            return self::COMMENT_PREFIX . 'Profile viewed in error.';
         }
         $reason = (string) ($input['reason'] ?? '');
         $rating = is_array($input['rating'] ?? null) ? $input['rating'] : [];
-        $division = strtoupper(trim((string) ($input['previous_division'] ?? '')));
-        $to = strtoupper(trim((string) ($input['division_to'] ?? ''))) ?: (string) config('app.owner_code');
+        $division = self::withVacc($input['previous_division'] ?? '', $input['previous_subdivision'] ?? '');
+        $to = self::withVacc($input['division_to'] ?? '', $input['subdivision_to'] ?? '') ?: (string) config('app.owner_code');
         $toName = $to === config('app.owner_code') ? 'VATSSA' : $to;
         $denyWhy = function (array $input): string {
             $why = ($input['deny_reason'] ?? '') === 'other'
@@ -119,6 +128,7 @@ class VatssaTerminal
         $informed = filter_var($input['send_email'] ?? false, FILTER_VALIDATE_BOOL) ? ' Member informed by email.' : '';
 
         $text = match ($reason) {
+            '' => '',
             'rating_update' => self::ratingSentence(
                 strtoupper(trim((string) ($rating['from'] ?? ''))),
                 strtoupper(trim((string) ($rating['to'] ?? ''))),
@@ -127,15 +137,47 @@ class VatssaTerminal
             'transfer_in' => ($input['decision'] ?? '') === 'approved'
                 ? 'User division changed ' . ($division !== '' ? "from {$division} " : '') . "to {$toName} after a written request by email." . $informed
                 : 'User requested a transfer to VATSSA but was denied' . $denyWhy($input) . $informed,
+            // Daniel's wording, 16 Dec.
             'visiting' => ($input['decision'] ?? '') === 'accepted'
-                ? 'User requested to visit VATSSA. Accepted.'
-                : 'User requested to visit VATSSA but was denied' . $denyWhy($input),
-            'staff_check' => 'Profile checked for staff eligibility.',
-            'other' => 'Profile accessed: ' . rtrim(trim((string) ($input['reason_other'] ?? '')), '.') . '.',
+                ? 'User requested to visit VATSSA, and checked CERT for disciplinary history. Accepted.'
+                : 'User requested to visit VATSSA but was consequently denied' . $denyWhy($input),
+            'staff_check' => 'Profile viewed to determine staff eligibility.',
+            'other' => 'Profile viewed to determine ' . lcfirst(rtrim(trim((string) ($input['reason_other'] ?? '')), '.')) . '.',
             default => '',
         };
 
-        return $text === '' ? '' : self::COMMENT_PREFIX . $text;
+        // Each further action adds a sentence with its why, so the comment covers everything done.
+        $sentences = $text === '' ? [] : [$text];
+        $actions = is_array($input['actions'] ?? null) ? $input['actions'] : [];
+        foreach (self::FURTHER_ACTIONS as $type) {
+            $row = $actions[$type] ?? null;
+            if (! is_array($row) || ! filter_var($row['on'] ?? false, FILTER_VALIDATE_BOOL)) {
+                continue;
+            }
+            [$from, $to] = $type === 'division_change'
+                ? [self::withVacc($row['from'] ?? '', $row['from_sub'] ?? ''), self::withVacc($row['to'] ?? '', $row['to_sub'] ?? '')]
+                : [strtoupper(trim((string) ($row['from'] ?? ''))), strtoupper(trim((string) ($row['to'] ?? '')))];
+            $what = strtr(self::ACTION_COMMENT[$type], ['{from}' => $from ?: '?', '{to}' => $to ?: '?']);
+            $why = rtrim(trim((string) ($row['note'] ?? '')), '.');
+            $sentences[] = match (true) {
+                $what === '' && $why === '' => null,
+                $what === '' => ucfirst($why) . '.',
+                $why === '' => "{$what}.",
+                default => "{$what}: {$why}.",
+            };
+        }
+        $sentences = array_values(array_filter($sentences));
+
+        return $sentences === [] ? '' : self::COMMENT_PREFIX . implode(' ', $sentences);
+    }
+
+    /** A division with its vACC, as "EUD/GER", or the division alone. */
+    public static function withVacc(mixed $division, mixed $vacc): string
+    {
+        $division = strtoupper(trim((string) $division));
+        $vacc = strtoupper(trim((string) $vacc));
+
+        return $division === '' ? '' : ($vacc === '' ? $division : "{$division}/{$vacc}");
     }
 
     private static function ratingSentence(string $from, string $to, bool $fastTrack): string
@@ -187,6 +229,7 @@ class VatssaTerminal
             'previous_division' => 'nullable|string|max:10',
             'previous_subdivision' => 'nullable|string|max:10',
             'division_to' => 'nullable|string|max:10',
+            'subdivision_to' => 'nullable|string|max:9',
             'decision' => 'nullable|string',
             'deny_reason' => 'nullable|string',
             'deny_other' => 'nullable|string|max:500',
@@ -224,12 +267,8 @@ class VatssaTerminal
             if (! in_array($from, $ratings, true) || ! in_array($to, $ratings, true) || $from === $to) {
                 $errors['rating.to'] = 'Pick the current rating and the new one; they must differ.';
             }
-            $requested = trim((string) ($rating['requested_by'] ?? ''));
-            if ($requested !== '' && (! ctype_digit($requested) || (int) $requested < 800000 || (int) $requested > 99999999)) {
-                $errors['rating.requested_by'] = 'Requested by is a VATSIM ID.';
-            }
             $auto['rating_change'] = ['type' => 'rating_change', 'from_value' => $from, 'to_value' => $to,
-                'fast_track' => filter_var($rating['fast_track'] ?? false, FILTER_VALIDATE_BOOL), 'requested_by' => $requested === '' ? null : (int) $requested];
+                'fast_track' => filter_var($rating['fast_track'] ?? false, FILTER_VALIDATE_BOOL)];
         }
 
         if ($reason === 'transfer_in') {
@@ -245,7 +284,9 @@ class VatssaTerminal
                 } elseif ($query['previous_region'] !== self::REGION) {
                     $errors['previous_region'] = 'Outside EMEA: deny it as a region transfer.';
                 }
-                $auto['division_change'] = ['type' => 'division_change', 'from_value' => $query['previous_division'], 'to_value' => $up($data['division_to'] ?? '') ?? $owner];
+                $auto['division_change'] = ['type' => 'division_change',
+                    'from_value' => self::withVacc($query['previous_division'], $query['previous_subdivision']) ?: null,
+                    'to_value' => self::withVacc($up($data['division_to'] ?? '') ?? $owner, $data['subdivision_to'] ?? '')];
             } else {
                 $this->denyReason($data, $query, self::DENY_REASONS, $errors);
             }
@@ -336,32 +377,27 @@ class VatssaTerminal
             $action = ['type' => $type, 'note' => $note === null ? null : mb_substr($note, 0, 500)];
             $key = "actions.{$type}";
 
-            if (! $spec['used'] && $note === null) {
-                $errors["{$key}.note"] = "{$spec['label']} is not normally used: add a note saying why.";
+            // Every further action says why: the why goes into the terminal comment.
+            if ($note === null) {
+                $errors["{$key}.note"] = $type === 'other' ? 'Say what you did and why.' : 'Say why.';
             }
-            if ($type === 'other' && $note === null) {
-                $errors["{$key}.note"] = 'Say what was done.';
-            }
-            if (in_array('from', $spec['fields'], true)) {
+            if ($type === 'rating_change') {
                 $from = strtoupper(trim((string) ($row['from'] ?? '')));
                 $to = strtoupper(trim((string) ($row['to'] ?? '')));
-                if ($type === 'rating_change') {
-                    if (! in_array($from, $ratings, true) || ! in_array($to, $ratings, true) || $from === $to) {
-                        $errors["{$key}.to"] = 'Pick the rating before and after; they must differ.';
-                    }
-                } elseif ($from === '' || $to === '' || strlen($from) > 20 || strlen($to) > 20 || $from === $to) {
-                    $errors["{$key}.to"] = 'Give the value before and after; they must differ.';
+                if (! in_array($from, $ratings, true) || ! in_array($to, $ratings, true) || $from === $to) {
+                    $errors["{$key}.to"] = 'Pick the rating before and after; they must differ.';
                 }
                 $action['from_value'] = $from;
                 $action['to_value'] = $to;
             }
-            if (in_array('fast_track', $spec['fields'], true)) {
-                $action['fast_track'] = filter_var($row['fast_track'] ?? false, FILTER_VALIDATE_BOOL);
-                $requested = trim((string) ($row['requested_by'] ?? ''));
-                if ($requested !== '' && (! ctype_digit($requested) || (int) $requested < 800000 || (int) $requested > 99999999)) {
-                    $errors["{$key}.requested_by"] = 'Requested by is a VATSIM ID.';
+            if ($type === 'division_change') {
+                $from = self::withVacc($row['from'] ?? '', $row['from_sub'] ?? '');
+                $to = self::withVacc(trim((string) ($row['to'] ?? '')) ?: config('app.owner_code'), $row['to_sub'] ?? '');
+                if ($from === '' || strlen($from) > 20 || strlen($to) > 20 || $from === $to) {
+                    $errors["{$key}.to"] = 'Give the division they came from; from and to must differ.';
                 }
-                $action['requested_by'] = $requested === '' ? null : (int) $requested;
+                $action['from_value'] = $from;
+                $action['to_value'] = $to;
             }
             $out[$type] = $action;
         }
