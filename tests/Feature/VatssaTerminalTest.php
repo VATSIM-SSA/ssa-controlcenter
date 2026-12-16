@@ -27,9 +27,9 @@ class VatssaTerminalTest extends TestCase
     private User $operator;
 
     /** The checks and TVCP requirements an accepted transfer or visit needs. */
-    private const TRANSFER_OK = ['check_disciplinary' => 'none', 'check_email' => 'yes', 'requirements' => ['hours' => '1', 'ninety_days' => '1', 'currency' => '1']];
+    private const TRANSFER_OK = ['check_disciplinary' => 'none', 'check_email' => 'yes', 'requirements' => ['hours' => '1', 'ninety_days' => '1']];
 
-    private const VISIT_OK = ['check_disciplinary' => 'none', 'requirements' => ['rating' => '1', 'current' => '1', 'hours' => '1', 'currency' => '1']];
+    private const VISIT_OK = ['check_disciplinary' => 'none', 'requirements' => ['rating' => '1', 'current' => '1', 'hours' => '1']];
 
     private User $admin;
 
@@ -286,7 +286,7 @@ class VatssaTerminalTest extends TestCase
         $this->log($this->operator, ['reason' => 'visiting', 'decision' => 'accepted'] + self::VISIT_OK)->assertSessionHasNoErrors();
         [$denied, $accepted] = VatssaTerminalQuery::orderBy('id')->get()->all();
         $this->assertSame(['not_accepted', 'found', null], [$denied->decision, $denied->check_disciplinary, $denied->requirements]);
-        $this->assertSame(['accepted', 'none', ['rating', 'current', 'hours', 'currency']], [$accepted->decision, $accepted->check_disciplinary, $accepted->requirements]);
+        $this->assertSame(['accepted', 'none', ['rating', 'current', 'hours']], [$accepted->decision, $accepted->check_disciplinary, $accepted->requirements]);
         $this->actingAs($this->operator)->get(route('vatssa.terminal.show', $denied))->assertSee('Disciplinary history in the last 12 months (TVCP 6.1(d))', false);
         $this->actingAs($this->operator)->get(route('vatssa.terminal.show', $accepted))->assertSee('Holds S3 or higher (TVCP 6.1).');
 

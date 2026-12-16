@@ -60,7 +60,7 @@
                     </div>
                     <div class="tl-error-panel mt-3" data-error-panel @unless(old('opened_in_error') === '1') hidden @endunless>
                         <p class="fw-bold mb-1">Opened in error is serious.</p>
-                        <p class="mb-2">A member's profile may only be opened for a reason on this form. Tick this only if you opened the wrong profile, or opened one without a reason. It is still logged: what you write below goes into the terminal comment, which VATSIM Membership can read, and into this log, which VATSSA Leadership reviews. Tell VATSSA Leadership yourself as well.</p>
+                        <p class="mb-2">A member's profile may only be opened for a reason on this form. Tick this only if you opened the wrong profile, or opened one without a reason. Tell VATSSA Leadership yourself as well.</p>
                         <label for="opened_in_error_reason" class="form-label small mb-1">What happened, exactly?</label>
                         <textarea id="opened_in_error_reason" name="opened_in_error_reason" rows="2" class="form-control @error('opened_in_error_reason') is-invalid @enderror" maxlength="500"
                                   placeholder="e.g. typed 1768272 instead of 1768227 while checking a transfer request">{{ old('opened_in_error_reason') }}</textarea>

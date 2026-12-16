@@ -3,56 +3,114 @@
 namespace App\Http\Controllers;
 
 use App\Models\VatssaRosterSnapshot;
+use App\Models\VatssaTerminalAction;
 use App\Models\VatssaTerminalQuery;
 use App\Services\VatssaRosterChanges;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 
 /**
- * VATSSA: Terminal statistics. Joins, leaves and rating changes between roster snapshots,
- * and what the Terminal log holds. Same right as the log: vatssa.terminal.view.
+ * VATSSA: Membership statistics, per quarter of a year. Joins, leaves and rating changes come
+ * from the division list on the 1st and 15th; transfers, visits and rating upgrades from the
+ * Terminal log. Same right as the log: vatssa.terminal.view.
  */
 class VatssaTerminalStatsController extends Controller
 {
-    /** Periods shown on the overview. */
-    private const PERIODS = 24;
+    /** The ratings counted as upgrades, in table order. */
+    private const UPGRADE_RATINGS = ['S1', 'S2', 'S3', 'C1', 'C3'];
 
-    public function index(VatssaRosterChanges $changes): View
+    public function index(Request $request, VatssaRosterChanges $changes): View
     {
         Gate::authorize('vatssa.terminal.view');
 
-        $snapshots = VatssaRosterSnapshot::orderByDesc('taken_at')->limit(self::PERIODS + 1)->get();
-        $periods = $snapshots->slice(0, self::PERIODS)->values()->map(function (VatssaRosterSnapshot $snapshot, int $i) use ($snapshots, $changes) {
-            $before = $snapshots->get($i + 1);
+        $first = VatssaTerminalQuery::query()->min('opened_at') ?? VatssaRosterSnapshot::query()->min('taken_at') ?? now();
+        $firstYear = (int) substr((string) $first, 0, 4);
+        $year = (int) $request->query('year', now()->year);
+        $year = max($firstYear, min(now()->year, $year));
+        $start = Carbon::create($year)->startOfYear();
+        $end = $start->copy()->endOfYear();
+        $quarterOf = fn (Carbon $date) => intdiv($date->month - 1, 3) + 1;
+        $blank = [1 => 0, 2 => 0, 3 => 0, 4 => 0];
+
+        // The division list: each period counts in the quarter its later snapshot was taken.
+        $members = ['members' => [1 => null, 2 => null, 3 => null, 4 => null], 'joined' => $blank, 'transfers' => $blank, 'left' => $blank, 'ratings' => $blank, 'flagged' => $blank];
+        $snapshots = VatssaRosterSnapshot::whereBetween('taken_at', [$start, $end])->orderBy('taken_at')->get();
+        $periods = collect();
+        foreach ($snapshots as $snapshot) {
+            $q = $quarterOf($snapshot->taken_at);
+            $members['members'][$q] = $snapshot->member_count;
+            $before = $changes->previous($snapshot);
             if (! $before) {
-                return ['snapshot' => $snapshot, 'before' => null];
+                continue;
             }
             $diff = $changes->between($before, $snapshot);
-
-            return [
-                'snapshot' => $snapshot, 'before' => $before,
+            $row = [
                 'joined' => $diff['joined']->count(),
                 'transfers' => $diff['joined']->whereNotNull('transfer_from')->count(),
                 'left' => $diff['left']->count(),
                 'ratings' => $diff['ratings']->count(),
                 'flagged' => $diff['ratings']->where('flagged', true)->count(),
             ];
-        });
+            foreach ($row as $key => $count) {
+                $members[$key][$q] += $count;
+            }
+            $periods->push(['snapshot' => $snapshot, 'before' => $before] + $row);
+        }
 
-        $byMonth = VatssaTerminalQuery::query()->get(['reason', 'opened_at'])
-            ->groupBy(fn ($q) => $q->opened_at->format('Y-m'))
-            ->map(fn ($rows) => $rows->countBy('reason'))
-            ->sortKeysDesc()->take(24);
+        // Rating upgrades the Terminal log recorded, by the rating reached.
+        $upgrades = array_fill_keys(self::UPGRADE_RATINGS, $blank);
+        $actions = VatssaTerminalAction::query()->where('type', 'rating_change')->whereIn('to_value', self::UPGRADE_RATINGS)
+            ->whereHas('terminalQuery', fn ($q) => $q->whereBetween('opened_at', [$start, $end]))
+            ->with('terminalQuery:id,opened_at')->get(['id', 'query_id', 'from_value', 'to_value']);
+        $order = array_flip(['OBS', 'S1', 'S2', 'S3', 'C1', 'C3']);
+        foreach ($actions as $action) {
+            if (isset($order[$action->from_value]) && $order[$action->from_value] < $order[$action->to_value]) {
+                $upgrades[$action->to_value][$quarterOf($action->terminalQuery->opened_at)]++;
+            }
+        }
 
-        $transfers = VatssaTerminalQuery::where('reason', 'transfer_in');
+        // Requests handled through the terminal.
+        $requests = [
+            'Transfers accepted' => $blank, 'Transfers denied' => $blank,
+            'Visits accepted' => $blank, 'Visits denied' => $blank,
+            'Staff eligibility checks' => $blank, 'Opened in error' => $blank, 'Profiles opened' => $blank,
+        ];
+        $queries = VatssaTerminalQuery::whereBetween('opened_at', [$start, $end])->get(['reason', 'decision', 'opened_in_error', 'opened_at']);
+        foreach ($queries as $query) {
+            $q = $quarterOf($query->opened_at);
+            $requests['Profiles opened'][$q]++;
+            $key = match (true) {
+                $query->reason === 'transfer_in' && $query->decision === 'approved' => 'Transfers accepted',
+                $query->reason === 'transfer_in' && $query->decision === 'denied' => 'Transfers denied',
+                $query->reason === 'visiting' && $query->decision === 'accepted' => 'Visits accepted',
+                $query->reason === 'visiting' && $query->decision === 'not_accepted' => 'Visits denied',
+                $query->reason === 'staff_check' => 'Staff eligibility checks',
+                default => null,
+            };
+            if ($key) {
+                $requests[$key][$q]++;
+            }
+            if ($query->opened_in_error) {
+                $requests['Opened in error'][$q]++;
+            }
+        }
+
+        $transfers = VatssaTerminalQuery::where('reason', 'transfer_in')->whereBetween('opened_at', [$start, $end]);
 
         return view('vatssa.terminal.stats', [
-            'periods' => $periods,
-            'byMonth' => $byMonth,
-            'transferTotals' => (clone $transfers)->selectRaw('decision, count(*) as total')->groupBy('decision')->pluck('total', 'decision'),
+            'year' => $year,
+            'firstYear' => $firstYear,
+            'quarter' => $year === now()->year ? $quarterOf(now()) : 4,
+            'latest' => VatssaRosterSnapshot::orderByDesc('taken_at')->first(),
+            'members' => $members,
+            'upgrades' => $upgrades,
+            'requests' => $requests,
+            'periods' => $periods->reverse()->values(),
             'transferFrom' => (clone $transfers)->where('decision', 'approved')->whereNotNull('previous_division')
                 ->selectRaw('previous_division, count(*) as total')->groupBy('previous_division')->orderByDesc('total')->pluck('total', 'previous_division'),
-            'denyReasons' => (clone $transfers)->where('decision', 'denied')->selectRaw('deny_reason, count(*) as total')->groupBy('deny_reason')->pluck('total', 'deny_reason'),
+            'denyReasons' => (clone $transfers)->where('decision', 'denied')->selectRaw('deny_reason, count(*) as total')->groupBy('deny_reason')->orderByDesc('total')->pluck('total', 'deny_reason'),
         ]);
     }
 

@@ -44,7 +44,6 @@ class VatssaTerminal
         'disciplinary' => 'Disciplinary history in the last 12 months (TVCP 5.4)',
         'hours' => 'Fewer than 50 hours on their current rating (TVCP 4.2)',
         'ninety_days' => 'Less than 90 days since their last rating or transfer (TVCP 4.3)',
-        'currency' => "Does not meet VATSSA's currency hours (TVCP 5.4)",
         'email_mismatch' => "Request not from the account's email address",
         'not_emea' => 'Region transfer, outside EMEA (TVCP 5.1)',
         'other' => 'Other',
@@ -66,13 +65,11 @@ class VatssaTerminal
         'transfer_in' => [
             'hours' => 'At least 50 hours on their current rating in their home division (TVCP 4.2). Not needed for OBS.',
             'ninety_days' => 'At least 90 days since their last rating, their last transfer, or being returned from a transfer (TVCP 4.3).',
-            'currency' => "Meets VATSSA's hours for staying current over the last two quarters, where they apply (TVCP 5.4).",
         ],
         'visiting' => [
             'rating' => 'Holds S3 or higher (TVCP 6.1).',
             'current' => 'Current in their home division (TVCP 6.1).',
             'hours' => 'At least 50 hours on their current rating in their home division (TVCP 6.1(b)).',
-            'currency' => "Meets VATSSA's hours for staying current over the last two quarters, where they apply (TVCP 6.1(d)).",
         ],
     ];
 
@@ -111,7 +108,6 @@ class VatssaTerminal
         'disciplinary' => 'Your request does not meet the requirements of the VATSIM Transfer and Visiting Controller Policy.',
         'hours' => 'You need at least 50 hours on your current rating in your home division before you can transfer (VATSIM Transfer and Visiting Controller Policy, section 4.2).',
         'ninety_days' => 'A transfer is possible 90 days after your last rating, your last transfer, or your return from a transfer (VATSIM Transfer and Visiting Controller Policy, section 4.3).',
-        'currency' => "You do not yet meet VATSSA's hours for staying current over the last two quarters (VATSIM Transfer and Visiting Controller Policy, section 5.4).",
     ];
 
     public const REGION = 'EMEA';
@@ -129,7 +125,6 @@ class VatssaTerminal
             'disciplinary' => 'disciplinary history in the last 12 months (TVCP 5.4)',
             'hours' => 'fewer than 50 hours on their current rating in their home division (TVCP 4.2)',
             'ninety_days' => 'less than 90 days since their last rating, transfer or return from a transfer (TVCP 4.3)',
-            'currency' => "does not meet VATSSA's hours for staying current over the last two quarters (TVCP 5.4)",
             'email_mismatch' => 'the request did not come from the email address on the account',
         ],
         'visiting' => [
