@@ -11,9 +11,9 @@
         @endcan
     </div>
     <div class="card-body border-bottom">
-        <form method="get" class="row g-2 align-items-end">
+        <form method="get" class="row g-2 align-items-end" data-live-filter>
             <div class="col-sm-3 col-lg-2">
-                <label for="fCid" class="form-label small fw-bold mb-1">VATSIM CID or name</label>
+                <label for="fCid" class="form-label small fw-bold mb-1">CID or name</label>
                 <input id="fCid" name="cid" class="form-control form-control-sm" value="{{ $filters['cid'] ?? '' }}" placeholder="Part of either">
             </div>
             <div class="col-sm-3 col-lg-2">
@@ -44,11 +44,13 @@
                 </select>
             </div>
             <div class="col-auto">
-                <button class="btn btn-primary btn-sm">Filter</button>
-                @if(array_filter($filters))<a href="{{ route('vatssa.terminal.index') }}" class="btn btn-link btn-sm">Clear</a>@endif
+                {{-- Filters apply as you type or pick; the button is only there without JavaScript. --}}
+                <noscript><button class="btn btn-primary btn-sm">Filter</button></noscript>
+                <a href="{{ route('vatssa.terminal.index') }}" class="btn btn-link btn-sm" data-clear @unless(array_filter($filters)) hidden @endunless>Clear</a>
             </div>
         </form>
     </div>
+    <div data-results>
     <div class="card-body {{ $queries->isEmpty() ? '' : 'p-0' }}">
         @if($queries->isEmpty())
             <p class="mb-0">Nothing logged{{ array_filter($filters) ? ' that matches' : ' yet' }}.</p>
@@ -74,5 +76,43 @@
     @if($queries->hasPages())
         <div class="card-footer">{{ $queries->links('pagination::bootstrap-5') }}</div>
     @endif
+    </div>
 </div>
+
+<script>
+(function () {
+    // Live filters: fetch the same page with the form's values and swap in the results, so typing
+    // and picking filter at once without losing focus. The address bar follows, so a filtered view
+    // can still be shared or bookmarked.
+    var form = document.querySelector('[data-live-filter]');
+    var results = document.querySelector('[data-results]');
+    var clear = form.querySelector('[data-clear]');
+    var timer = null, latest = 0;
+
+    function apply() {
+        var params = new URLSearchParams(new FormData(form));
+        Array.from(params.keys()).forEach(function (k) { if (!params.get(k)) { params.delete(k); } });
+        var url = form.action.split('?')[0] + (params.toString() ? '?' + params.toString() : '');
+        var mine = ++latest;
+        results.style.opacity = '.6';
+        fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function (r) { return r.text(); })
+            .then(function (html) {
+                if (mine !== latest) { return; } // a newer search has already gone out
+                var fresh = new DOMParser().parseFromString(html, 'text/html').querySelector('[data-results]');
+                if (fresh) { results.innerHTML = fresh.innerHTML; }
+                results.style.opacity = '';
+                history.replaceState(null, '', url);
+                clear.hidden = params.toString() === '';
+            })
+            .catch(function () { results.style.opacity = ''; });
+    }
+
+    form.addEventListener('input', function (e) {
+        if (e.target.tagName === 'INPUT') { clearTimeout(timer); timer = setTimeout(apply, 300); }
+    });
+    form.addEventListener('change', function (e) { if (e.target.tagName === 'SELECT') { apply(); } });
+    form.addEventListener('submit', function (e) { e.preventDefault(); clearTimeout(timer); apply(); });
+})();
+</script>
 @endsection
