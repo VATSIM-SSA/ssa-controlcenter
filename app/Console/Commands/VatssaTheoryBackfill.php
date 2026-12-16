@@ -8,6 +8,7 @@ use App\Helpers\VatsimRating;
 use App\Http\Controllers\TrainingActivityController;
 use App\Models\Task;
 use App\Models\Training;
+use App\Models\VatssaArchivedExamResult;
 use App\Models\VatssaTheoryExam;
 use App\Models\VatssaTheoryResult;
 use App\Models\VatssaRequest;
@@ -38,6 +39,10 @@ use Illuminate\Support\Facades\DB;
  * 4. Active training or Awaiting exam without a mentor (and not paused): the priority list.
  * 5. Active training or Awaiting exam: theory done. Passed if the exams were passed, otherwise
  *    Overridden for this training ("Marked before the Moodle link").
+ *
+ * An old exam pass (vatssa:theory-import-old, 4 Dec) counts here, and only here: an open training
+ * whose rating has no pass in the current exam, but a pass in the old one, gets Pass by override for this
+ * training, dated the old pass, and keeps its place. For anyone who applies later it stays a record.
  *
  * What else needs a person is raised as a special task (4 Dec): a pause with no end date, more than one
  * mentor, an active solo on a training going back to the Theory stage, a tick with no pass in Moodle, in
@@ -91,7 +96,8 @@ class VatssaTheoryBackfill extends Command
 
         foreach ($trainings as $training) {
             $plan = $this->plan($training, $exams);
-            $rows[] = [$training->id, $training->user_id, $training->status->label(), $plan['to']->label(), $plan['label'],
+            $rows[] = [$training->id, $training->user_id, $training->status->label(), $plan['to']->label(),
+                $plan['label'] . ($plan['reason'] === VatssaTrainingMeta::OLD_EXAM ? ' (old exam)' : ''),
                 $plan['queue']?->toDateString() ?? '', implode('; ', array_filter([$plan['note'], ...$plan['tasks']]))];
             if (! $this->option('dry-run')) {
                 DB::transaction(fn () => $this->apply($training, $plan));
@@ -128,6 +134,9 @@ class VatssaTheoryBackfill extends Command
         $base = ['keep' => $keep, 'state' => $state, 'since' => $doneAt, 'queue' => $queue, 'priority' => null,
             'priorityReason' => null, 'dropMentors' => false, 'reason' => $source === 'tick' ? 'Marked before the Moodle link' : null,
             'tasks' => $this->oddities($training, $source)];
+        if ($source === 'archive' && ! $keep) {
+            $base['reason'] = VatssaTrainingMeta::OLD_EXAM;
+        }
 
         // Rules 4 and 5: in training, the theory is done whatever the records say.
         if (in_array($training->status, [TrainingStatus::ACTIVE_TRAINING, TrainingStatus::AWAITING_EXAM], true)) {
@@ -222,6 +231,12 @@ class VatssaTheoryBackfill extends Command
                 ->where('passed', true)->min('finished_at'));
             if ($firstPass->every(fn ($at) => $at !== null)) {
                 return [Carbon::parse($firstPass->max()), 'pass'];
+            }
+            // An open training at go-live keeps an old exam pass, by override (4 Dec).
+            $withOld = $needed->map(fn ($id, $i) => $firstPass[$i] ?? VatssaArchivedExamResult::where('user_id', $training->user_id)
+                ->where('rating_id', $id)->where('passed', true)->min('finished_at'));
+            if ($withOld->every(fn ($at) => $at !== null)) {
+                return [Carbon::parse($withOld->max()), 'archive'];
             }
         }
 
