@@ -36,6 +36,8 @@ class VatssaTerminalStatsController extends Controller
 
         // The division list: each period counts in the quarter its later snapshot was taken.
         $members = ['members' => [1 => null, 2 => null, 3 => null, 4 => null], 'joined' => $blank, 'transfers' => $blank, 'left' => $blank, 'ratings' => $blank, 'flagged' => $blank];
+        // VATSIM's own changes: suspension and inactivity, and coming back from either. Never flagged.
+        $status = ['Suspended' => $blank, 'Back from suspension' => $blank, 'Made inactive' => $blank, 'Back from inactive' => $blank];
         $snapshots = VatssaRosterSnapshot::whereBetween('taken_at', [$start, $end])->orderBy('taken_at')->get();
         $periods = collect();
         foreach ($snapshots as $snapshot) {
@@ -46,15 +48,28 @@ class VatssaTerminalStatsController extends Controller
                 continue;
             }
             $diff = $changes->between($before, $snapshot);
+            $quiet = fn (array $r) => in_array($r['from'], ['SUS', 'INA'], true) || in_array($r['to'], ['SUS', 'INA'], true);
+            foreach ($diff['ratings']->filter($quiet) as $r) {
+                $key = match (true) {
+                    $r['to'] === 'SUS' => 'Suspended',
+                    $r['to'] === 'INA' => 'Made inactive',
+                    $r['from'] === 'SUS' => 'Back from suspension',
+                    default => 'Back from inactive',
+                };
+                $status[$key][$q]++;
+            }
             $row = [
                 'joined' => $diff['joined']->count(),
                 'transfers' => $diff['joined']->whereNotNull('transfer_from')->count(),
                 'left' => $diff['left']->count(),
-                'ratings' => $diff['ratings']->count(),
+                'ratings' => $diff['ratings']->reject($quiet)->count(),
                 'flagged' => $diff['ratings']->where('flagged', true)->count(),
+                'status' => $diff['ratings']->filter($quiet)->count(),
             ];
             foreach ($row as $key => $count) {
-                $members[$key][$q] += $count;
+                if (isset($members[$key])) {
+                    $members[$key][$q] += $count;
+                }
             }
             $periods->push(['snapshot' => $snapshot, 'before' => $before] + $row);
         }
@@ -105,6 +120,7 @@ class VatssaTerminalStatsController extends Controller
             'quarter' => $year === now()->year ? $quarterOf(now()) : 4,
             'latest' => VatssaRosterSnapshot::orderByDesc('taken_at')->first(),
             'members' => $members,
+            'status' => $status,
             'upgrades' => $upgrades,
             'requests' => $requests,
             'periods' => $periods->reverse()->values(),

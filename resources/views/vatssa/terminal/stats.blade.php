@@ -61,7 +61,7 @@
                     'Joined' => $members['joined'],
                     'by transfer' => $members['transfers'],
                     'Left' => $members['left'],
-                    'Rating changes' => $members['ratings'],
+                    'Rating changes by VATSSA' => $members['ratings'],
                     'not in the log' => $members['flagged'],
                 ],
                 'notSummed' => ['Members at quarter end'],
@@ -77,6 +77,14 @@
     </div>
 </div>
 
+<div class="row">
+    <div class="col-xl-6">
+        <x-vatssa.card title="Suspended and inactive" icon="fa-user-clock">
+            @include('vatssa.terminal._quarters', ['rows' => $status, 'sumRow' => true])
+            <p class="vt-muted small m-3">VATSIM makes these changes itself, so they never count as "not in the log". Inactive members stay on the division list.</p>
+        </x-vatssa.card>
+    </div>
+    <div class="col-xl-6">
 <x-vatssa.card title="Handled in the terminal" icon="fa-terminal">
     @include('vatssa.terminal._quarters', [
         'rows' => $requests,
@@ -84,6 +92,8 @@
         'alert' => ['Opened in error'],
     ])
 </x-vatssa.card>
+    </div>
+</div>
 
 <div class="row">
     <div class="col-xl-6">
@@ -119,7 +129,7 @@
         <p class="vt-muted m-3">No two snapshots in {{ $year }} to compare yet. The list is saved on the 1st and 15th after the morning pull.</p>
     @else
         <div class="table-responsive"><table class="table vt-table mb-0">
-            <thead class="table-light"><tr><th>Period</th><th class="text-end">Members</th><th class="text-end">Joined</th><th class="text-end">Left</th><th class="text-end">Rating changes</th><th class="text-end">Not in the log</th></tr></thead>
+            <thead class="table-light"><tr><th>Period</th><th class="text-end">Members</th><th class="text-end">Joined</th><th class="text-end">Left</th><th class="text-end">Rating changes</th><th class="text-end">Suspended / inactive</th><th class="text-end">Not in the log</th></tr></thead>
             <tbody>
             @foreach($periods as $period)
                 <tr>
@@ -128,6 +138,7 @@
                     <td class="text-end">{{ $period['joined'] ?: '-' }}</td>
                     <td class="text-end">{{ $period['left'] ?: '-' }}</td>
                     <td class="text-end">{{ $period['ratings'] ?: '-' }}</td>
+                    <td class="text-end">{{ $period['status'] ?: '-' }}</td>
                     <td class="text-end">@if($period['flagged'])<span class="badge" style="background:#e83e8c">{{ $period['flagged'] }}</span>@else - @endif</td>
                 </tr>
             @endforeach

@@ -457,7 +457,9 @@ class VatssaTerminalTest extends TestCase
         $this->assertSame([false, false], [$ratings[1600003]['logged'], $ratings[1600003]['flagged']]);
         $this->assertFalse($ratings->has(1600004));
 
-        $this->actingAs($this->operator)->get(route('vatssa.terminal.stats'))->assertOk()->assertSee('15/11/2026', false);
+        $this->actingAs($this->operator)->get(route('vatssa.terminal.stats', ['year' => 2026]))->assertOk()->assertSee('15/11/2026', false)
+            ->assertViewHas('status', fn ($status) => $status['Suspended'][4] === 1 && $status['Made inactive'][4] === 0)
+            ->assertViewHas('members', fn ($m) => $m['ratings'][4] === 2 && $m['flagged'][4] === 1); // 1600003 to SUS is VATSIM's, not VATSSA's
         $this->actingAs($this->operator)->get(route('vatssa.terminal.stats.period', $after))->assertOk()->assertSee('Not in the log')->assertSee('Transfer from UK');
         $this->actingAs($this->operator)->get(route('vatssa.terminal.stats.period', $before))->assertNotFound();
     }
