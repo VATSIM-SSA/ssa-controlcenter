@@ -43,6 +43,9 @@ class VatssaTrainingMeta extends Model
     /** Reason on a Not passed row written by vatssa:theory-backfill: its enrolment sends no email. */
     public const BACKFILLED = 'Brought across before the Moodle link';
 
+    /** The reason on a Pass by override given at go-live for a pass in the old, archived exam (4 Dec). */
+    public const OLD_EXAM = 'Passed the old Moodle exam';
+
     protected $table = 'vatssa_training_meta';
 
     protected $primaryKey = 'training_id';
