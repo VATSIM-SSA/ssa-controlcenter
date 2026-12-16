@@ -13,8 +13,8 @@
     <div class="card-body border-bottom">
         <form method="get" class="row g-2 align-items-end">
             <div class="col-sm-3 col-lg-2">
-                <label for="fCid" class="form-label small fw-bold mb-1">VATSIM CID</label>
-                <input id="fCid" name="cid" inputmode="numeric" class="form-control form-control-sm" value="{{ $filters['cid'] ?? '' }}">
+                <label for="fCid" class="form-label small fw-bold mb-1">VATSIM CID or name</label>
+                <input id="fCid" name="cid" class="form-control form-control-sm" value="{{ $filters['cid'] ?? '' }}" placeholder="Part of either">
             </div>
             <div class="col-sm-3 col-lg-2">
                 <label for="fReason" class="form-label small fw-bold mb-1">Reason</label>
