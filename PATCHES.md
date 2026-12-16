@@ -421,7 +421,7 @@ a per-group cache lock; CIDs must be 800000 to 3000000 or a VATSIM sandbox accou
 `ActivityLogService`, `User::name`.
 **Detector:** `tests/Feature/VatssaGroupsTest.php`.
 
-### Terminal log: `app/Models/VatssaTerminal*.php` (3), `app/Models/VatssaRosterSnapshot.php`, `app/Services/VatssaTerminal.php`, `app/Services/VatssaRosterChanges.php`, `app/Services/VatssaVatsimPublic.php`, `app/Http/Controllers/VatssaTerminalController.php`, `app/Http/Controllers/VatssaTerminalStatsController.php`, `app/Http/Controllers/VatssaQueryUserController.php`, `app/Console/Commands/VatssaRosterSnapshot.php`, `app/Mail/VatssaTerminalOutcomeMail.php`, `resources/views/vatssa/terminal/*` (7), `resources/views/vatssa/query-user.blade.php`, `resources/views/vatssa/mail/terminal-outcome.blade.php`, `resources/views/vatssa/sidebar/terminal.blade.php`, `database/migrations/2026_12_11_100000_vatssa_create_terminal_log.php`, `tests/Feature/VatssaTerminalTest.php`
+### Terminal log: `app/Models/VatssaTerminal*.php` (3), `app/Models/VatssaRosterSnapshot.php`, `app/Services/VatssaTerminal.php`, `app/Services/VatssaRosterChanges.php`, `app/Services/VatssaVatsimPublic.php`, `app/Http/Controllers/VatssaTerminalController.php`, `app/Http/Controllers/VatssaTerminalStatsController.php`, `app/Http/Controllers/VatssaQueryUserController.php`, `app/Console/Commands/VatssaRosterSnapshot.php`, `app/Console/Commands/VatssaTerminalImport.php`, `app/Mail/VatssaTerminalOutcomeMail.php`, `resources/views/vatssa/terminal/*` (7), `resources/views/vatssa/query-user.blade.php`, `resources/views/vatssa/mail/terminal-outcome.blade.php`, `resources/views/vatssa/sidebar/terminal.blade.php`, `database/migrations/2026_12_11_100000_vatssa_create_terminal_log.php`, `tests/Feature/VatssaTerminalTest.php`, `tests/Feature/VatssaTerminalImportTest.php`
 
 The Terminal log at `/terminal` (2026-12-11) replaces the Terminal Management and
 Transfer In sheets. One row per VATSIM terminal profile opened, with the actions done
@@ -438,6 +438,8 @@ joins, leaves (destination from the existing leaver checks) and rating changes b
 snapshots, with rating changes missing from the log flagged unless to or from INA/SUS.
 Query user at `/query-user`: public `GET /v2/members/{cid}`, any staff member, cached
 10 minutes, obeys `VatssaVatsimFacts::held()`.
+`vatssa:terminal-import {file} [--dry-run]` brings in the old sheets once, from a file made
+outside the repo (it holds member data); entries carry `import_key`, so a second run adds nothing.
 **Leans on:** the permission catalogue becoming gates, `x-sidebar.item`,
 `VatssaVatsimFacts` (division pull, `held`, `noteWait`), `VatssaMessageTemplates`,
 `VatsimRating`, the `training.apply` route.

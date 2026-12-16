@@ -51,6 +51,8 @@ return new class extends Migration
             $table->unsignedBigInteger('opened_by')->index();
             $table->timestamp('opened_at')->index();
             $table->string('source', 10)->default('cc'); // cc, or import (the old sheets)
+            // The old sheet row an imported entry came from (QL:244, TI:55), so the import can run twice.
+            $table->string('import_key', 20)->nullable()->unique();
             $table->timestamps();
         });
 

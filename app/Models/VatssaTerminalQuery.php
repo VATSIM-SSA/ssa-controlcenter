@@ -17,7 +17,7 @@ class VatssaTerminalQuery extends Model
     protected $fillable = [
         'cid', 'member_name', 'reason', 'reason_other', 'opened_in_error', 'opened_in_error_reason', 'decision', 'deny_reason', 'deny_other',
         'check_disciplinary', 'check_email', 'requirements',
-        'previous_region', 'previous_division', 'previous_subdivision', 'email_sent_at', 'notes', 'opened_by', 'opened_at', 'source',
+        'previous_region', 'previous_division', 'previous_subdivision', 'email_sent_at', 'notes', 'opened_by', 'opened_at', 'source', 'import_key',
     ];
 
     protected $casts = [
