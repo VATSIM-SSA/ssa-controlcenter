@@ -82,7 +82,7 @@
         <h6 class="fw-bold mb-2">Where we need you</h6>
         @if($now['priority'])<div><span class="n">{{ $now['priority'] }}</span>on the priority list need a mentor first.</div>@endif
         @if($now['waiting'])<div><span class="n">{{ $now['waiting'] }}</span>waiting for a mentor, the longest for {{ $now['longest'] }} days.</div>@endif
-        @if($overdue)<div><span class="n">{{ $overdue }}</span>open task{{ $overdue === 1 ? '' : 's' }} older than a week. <a href="{{ route('vatssa.requests.index') }}">Open Special requests</a></div>@endif
+        @if($overdue)<div><span class="n">{{ $overdue }}</span>open task{{ $overdue === 1 ? '' : 's' }} older than a week. <a href="{{ route('vatssa.requests.index') }}">Open Special tasks</a></div>@endif
     </div>
 @endif
 

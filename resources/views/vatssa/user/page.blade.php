@@ -64,6 +64,7 @@
     .vt-act-more dt { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); }
     .vt-act-more dd { margin: .15rem 0 0; }
     .vt-act-split { border-top: 1px solid var(--bs-border-color); }
+    #vtMemberTabs .vt-tabnav button i { background: #fff; color: #0b3d45; } /* counts, not warnings (22 Dec) */
     .vt-act-split > .card, .vt-act-split .card { box-shadow: none !important; border: 0; margin-bottom: 0 !important; border-radius: 0; }
     .vt-act-split .card-header { background: transparent !important; border-bottom: 1px solid var(--bs-border-color); }
     .vt-act-split .card-header h6 { color: var(--bs-emphasis-color) !important; }
@@ -77,6 +78,11 @@
             <div class="who flex-grow-1">{{ $mpName }}
                 <button type="button" class="btn btn-link btn-sm p-0 vt-copy align-baseline" data-copy="{{ $mpName }}" title="Copy name"><i class="fas fa-copy"></i></button></div>
             <div class="vt-headbtns">
+                @can('vatssaQueryUser')
+                    <form method="POST" action="{{ route('vatssa.user.refresh', $user->id) }}" class="d-inline">@csrf
+                        <button type="submit" class="btn btn-outline-secondary" title="Update now: VATSIM, ATC hours, Discord roles and Moodle" aria-label="Update now"><i class="fas fa-rotate"></i><span class="vt-lbl-create"> Update now</span></button>
+                    </form>
+                @endcan
                 <a href="https://stats.vatsim.net/stats/{{ $user->id }}" target="_blank" rel="noopener" class="btn btn-outline-secondary" title="VATSIM stats" aria-label="VATSIM stats"><i class="fas fa-chart-simple"></i></a>
                 @can('vatssaQueryUser')
                     <a href="{{ route('vatssa.query-user', ['cid' => $user->id]) }}" class="btn btn-outline-secondary" title="Query user: the public VATSIM record" aria-label="Query user"><i class="fas fa-magnifying-glass"></i></a>
@@ -143,7 +149,7 @@
 </div>
 
 <div class="vt-msrc" hidden>
-    <div data-vt-tab="Trainings" data-vt-order="2" data-vt-badge="{{ $mpOpenTrainings ?: '' }}">@include('vatssa.user.sections.trainings')</div>
+    <div data-vt-tab="Trainings" data-vt-order="2">@include('vatssa.user.sections.trainings')</div>
     <div data-vt-tab="Theory" data-vt-order="3">
         <div class="row g-0">
             <div class="col-xl-6">@include('vatssa.user.theory-card')</div>
@@ -152,7 +158,7 @@
     </div>
     <div data-vt-tab="Endorsements" data-vt-order="4" data-vt-badge="{{ $endorsements->where('revoked', false)->where('expired', false)->count() ?: '' }}">@include('vatssa.user.sections.endorsements')</div>
     @if($mpSeesGroups)
-        <div data-vt-tab="Groups" data-vt-order="5" data-vt-badge="{{ $mpGroups->count() ?: '' }}">
+        <div data-vt-tab="Groups" data-vt-order="5">
             <div class="card">
                 <div class="card-header py-3 d-flex flex-row align-items-center justify-content-between">
                     <h6 class="m-0 fw-bold">Groups</h6>

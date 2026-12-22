@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Special requests')
+@section('title', 'Special tasks')
 
 @section('content')
 {{-- VATSSA (3 Dec): the special requests, the ones for the ATC Training Manager or an admin: rating upgrades, visiting
@@ -13,11 +13,11 @@
 <p class="vt-muted small mb-2">Rating upgrades, visiting endorsements, theory and other tasks: the requests for the ATC Training Manager or an admin. Solo, leave, close and ready-for-exam requests are on the student's row in Open requests.</p>
 
 @if($requests->isEmpty())
-    <x-vatssa.card title="Special requests" icon="fa-star" :count="0" bodyClass="p-4">
+    <x-vatssa.card title="Special tasks" icon="fa-star" :count="0" bodyClass="p-4">
         <p class="vt-muted mb-0">Nothing to do. Rating upgrades, visiting endorsements and tasks appear here when they are raised.</p>
     </x-vatssa.card>
 @else
-<x-vatssa.card title="Special requests" icon="fa-star" :count="$requests->count()" note="Oldest first. Red: waiting more than a week." id="vtSpecialCard">
+<x-vatssa.card title="Special tasks" icon="fa-star" :count="$requests->count()" note="Oldest first. Red: waiting more than a week." id="vtSpecialCard">
     <div class="table-responsive"><table class="table table-hover vt-table mb-0">
         <thead class="table-light">
             <tr><th>Task</th><th>Pipeline</th><th>Student</th><th>Type</th><th>What it says</th><th>From</th><th class="text-end">Waiting</th><th></th></tr>

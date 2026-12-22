@@ -69,17 +69,18 @@
             @can('fir.management.reports.view')
 
                 {{-- Nav Item - Pages Collapse Menu --}}
-                <x-sidebar.section icon="fa-flag" title="Requests" :active="Route::is('requests') || Route::is('requests.history') || Route::is('vatssa.theory.list') || Route::is('vatssa.requests.index')" id="collapseReq">
+                <x-sidebar.section icon="fa-flag" title="Requests" :active="Route::is('requests') || Route::is('requests.history') || Route::is('vatssa.theory.list')" id="collapseReq">
                     @can('vatssaTheoryList') {{-- VATSSA --}}
                         <x-sidebar.item :href="route('vatssa.theory.list')" title="Theory" collapse />
                     @endcan
                     <x-sidebar.item :href="route('requests')" title="Open Requests" collapse />
-                    @if(\App\Services\VatssaTheoryStage::on() && Auth::user()->can('vatssaRequests')) {{-- VATSSA (3 Dec): every open request and task --}}
-                        @can('vatssaSpecialRequests')<x-sidebar.item :href="route('vatssa.requests.index')" title="Special requests" collapse />@endcan
-                    @endif
                     <x-sidebar.item :href="route('requests.history')" title="Closed Requests" collapse />
                 </x-sidebar.section>
             @endcan
+            {{-- VATSSA (22 Dec): Special tasks on their own, out of the Requests menu --}}
+            @if(\App\Services\VatssaTheoryStage::on() && Auth::user()->can('vatssaRequests') && Auth::user()->can('vatssaSpecialRequests'))
+                <x-sidebar.item :href="route('vatssa.requests.index')" icon="fa-star" title="Special tasks" :active="Route::is('vatssa.requests.index')" />
+            @endif
 
         @endcanany
 

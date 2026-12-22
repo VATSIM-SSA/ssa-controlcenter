@@ -18,6 +18,8 @@ use App\Models\TrainingExamination;
 use App\Models\TrainingInterest;
 use App\Models\User;
 use App\Models\VatssaEmailLog;
+use App\Models\VatssaGroup;
+use App\Models\VatssaGroupMember;
 use App\Models\VatssaNoShow;
 use App\Models\VatssaQueueDateChange;
 use App\Models\VatssaRequest;
@@ -1557,13 +1559,28 @@ class VatssaTheoryReviewTest extends TestCase
             ->assertSee('last login')->assertSee('fa-tower-broadcast', false)->assertSee('id="vtRatingHours"', false)->assertSee('data-vt-tab="Terminal log"', false)
             ->assertSee('data-vt-tab="Groups"', false)->assertDontSee('data-vt-tab="Activity"', false)->assertSee($training->user->email);
         // Add to a group: offered for the groups the viewer manages and the member is not in yet.
-        $group = \App\Models\VatssaGroup::create(['name' => 'Event team', 'created_by' => 1]);
+        $group = VatssaGroup::create(['name' => 'Event team', 'created_by' => 1]);
         $this->get(route('user.show', $training->user_id))->assertSee('id="vtAddToGroup"', false)
             ->assertSee(route('vatssa.groups.members.add', $group), false);
-        \App\Models\VatssaGroupMember::create(['group_id' => $group->id, 'user_id' => $training->user_id, 'added_by' => 1]);
+        VatssaGroupMember::create(['group_id' => $group->id, 'user_id' => $training->user_id, 'added_by' => 1]);
         $this->get(route('user.show', $training->user_id))->assertDontSee('id="vtAddToGroup"', false)->assertSee('Event team');
         config(['vatssa.theory_stage' => false]);
         $this->get(route('user.show', $training->user_id))->assertOk()->assertDontSee('id="vtMemberTabs"', false);
+    }
+
+    #[Test]
+    public function update_now_asks_every_source_once_a_minute(): void
+    {
+        [$training] = $this->active();
+        $admin = $this->staff('admin');
+        Http::fake();
+
+        $this->actingAs($training->user)->post(route('vatssa.user.refresh', $training->user_id))->assertForbidden();
+        $this->actingAs($admin)->from(route('user.show', $training->user_id))->post(route('vatssa.user.refresh', $training->user_id))
+            ->assertRedirect(route('user.show', $training->user_id))->assertSessionHas('success');
+        $this->assertTrue((bool) DB::table('vatssa_vatsim_members')->where('cid', $training->user_id)->value('needs_lookup'), 'VATSIM looks the member up again.');
+        $this->assertTrue(DB::table('vatssa_discord_queue')->where('user_id', $training->user_id)->exists(), 'The bot syncs their roles.');
+        $this->post(route('vatssa.user.refresh', $training->user_id))->assertSessionHasErrors();
     }
 
     #[Test]
@@ -1597,7 +1614,7 @@ class VatssaTheoryReviewTest extends TestCase
         $this->actingAs($pc)->get(route('vatssa.requests.index'))->assertForbidden();
         $this->actingAs($pc)->get('/trainings')->assertOk()->assertDontSee('id="vtSpecialCount"', false);
         $this->actingAs($this->staff('atc-training-manager'))->get(route('vatssa.requests.index'))->assertOk()
-            ->assertSee('Special requests')->assertSee('Check their availability')->assertSee('Handle');
+            ->assertSee('Special tasks')->assertSee('Check their availability')->assertSee('Handle');
         $this->actingAs($this->staff('admin'))->get(route('vatssa.requests.index'))->assertOk();
 
         // Handling: a coordinator still handles the routine requests, never a special one.

@@ -1212,7 +1212,7 @@ class VatssaTheoryCompletedTest extends TestCase
 
         // Open requests counts them on its Special requests button; that page lists them (3 Dec).
         $admin = $this->userWithRole('admin');
-        $this->actingAs($admin)->get('/trainings')->assertOk()->assertSee('Special requests')->assertSee('id="vtSpecialCount">2<', false);
+        $this->actingAs($admin)->get('/trainings')->assertOk()->assertSee('Special tasks')->assertSee('id="vtSpecialCount">2<', false);
         $this->actingAs($admin)->get(route('vatssa.requests.index'))->assertOk()
             ->assertSeeInOrder([$theory->user->name, 'Theory stage'])->assertSee('Check this student')->assertSee('And this');
     }
