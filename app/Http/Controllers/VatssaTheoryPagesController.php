@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use anlutro\LaravelSettings\Facade;
 use App\Helpers\TrainingStatus;
 use App\Models\Rating;
 use App\Models\Training;
@@ -56,7 +55,8 @@ class VatssaTheoryPagesController extends Controller
         $results = VatssaTheoryResult::where('user_id', $training->user_id)->with('rating')->orderByDesc('finished_at')->get();
         $emails = VatssaEmailLog::where('user_id', $training->user_id)->where('category', 'training')->orderByDesc('sent_at')->limit(50)->get();
         $wait = $training->status->isOpen() ? app(VatssaWaitEstimates::class)->describe($training) : null;
-        $queuePlace = Facade::get('vatssaShowQueuePlace', false) ? VatssaPipelines::position($training)[0] ?? null : null;
+        // The student sees their place in the list (Daniël, 22 Dec: positions may be public).
+        $queuePlace = VatssaPipelines::position($training)[0] ?? null;
 
         // The practical exam: a pass today is congratulated (also once the training is completed), a fail
         // explains what happens next (Daniël, 2 Dec).

@@ -13,7 +13,7 @@ use Illuminate\View\View;
 
 /**
  * VATSSA: Membership statistics, per quarter of a year. Joins, leaves and rating changes come
- * from the division list on the 1st and 15th; transfers, visits and rating upgrades from the
+ * from the division list (saved nightly, compared per half month); transfers, visits and rating upgrades from the
  * Terminal log. Same right as the log: vatssa.terminal.view.
  */
 class VatssaTerminalStatsController extends Controller
@@ -40,7 +40,8 @@ class VatssaTerminalStatsController extends Controller
         $status = ['Suspended' => $blank, 'Back from suspension' => $blank, 'Made inactive' => $blank, 'Back from inactive' => $blank];
         $snapshots = VatssaRosterSnapshot::whereBetween('taken_at', [$start, $end])->orderBy('taken_at')->get();
         $periods = collect();
-        foreach ($snapshots as $snapshot) {
+        // Saved every night; compared per half month, plus a "so far" period to the latest (22 Dec).
+        foreach (VatssaRosterChanges::periodEnds($snapshots) as $snapshot) {
             $q = $quarterOf($snapshot->taken_at);
             $members['members'][$q] = $snapshot->member_count;
             $before = $changes->previous($snapshot);

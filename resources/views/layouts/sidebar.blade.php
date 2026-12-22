@@ -96,8 +96,8 @@
             {{-- Nav Item - Pages Collapse Menu --}}
             <x-sidebar.section icon="fa-users" title="Users" :active="Route::is('users') || Route::is('users.other') || Route::is('vatssa.discord.members')" id="collapseMem">
                 @can('users.manage')
-                    <x-sidebar.item :href="route('users')" title="Member Overview" collapse />
-                    <x-sidebar.item :href="route('users.other')" title="Other Users" collapse />
+                    <x-sidebar.item :href="route('users')" title="Divisional members" collapse />
+                    <x-sidebar.item :href="route('users.other')" title="Non-divisional members" collapse />
                 @endcan
                 @can('vatssa.discord.members.view')
                     <x-sidebar.item :href="route('vatssa.discord.members')" title="Discord members" collapse />

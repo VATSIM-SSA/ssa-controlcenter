@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
- * VATSSA: the division list on the 1st and 15th, and what changed between two of them.
+ * VATSSA: the division list, saved every night, and what changed between two of them (periods: half months).
  *
  * A snapshot is read from the nightly division pull (vatssa_vatsim_members), so it costs no
  * VATSIM call. Where a leaver went comes from the same table: CC already checks each member
@@ -48,9 +48,47 @@ class VatssaRosterChanges
         });
     }
 
+    /**
+     * What a snapshot is compared with. The list is saved every night (22 Dec), but periods stay half-monthly:
+     * the first snapshot from the 1st or the 15th closes a period and compares with the first of the half before;
+     * any later snapshot in the same half compares with that half's first, so the latest one shows "so far".
+     */
     public function previous(VatssaRosterSnapshot $snapshot): ?VatssaRosterSnapshot
     {
-        return VatssaRosterSnapshot::where('taken_at', '<', $snapshot->taken_at)->orderByDesc('taken_at')->first();
+        $halfStart = self::halfStart($snapshot->taken_at);
+        $firstOfHalf = VatssaRosterSnapshot::where('taken_at', '>=', $halfStart)->where('taken_at', '<=', $snapshot->taken_at)
+            ->orderBy('taken_at')->orderBy('id')->first();
+        if ($firstOfHalf && $firstOfHalf->id !== $snapshot->id) {
+            return $firstOfHalf;
+        }
+        $prevStart = $halfStart->day === 15 ? $halfStart->copy()->startOfMonth() : $halfStart->copy()->subMonthNoOverflow()->setDay(15);
+
+        return VatssaRosterSnapshot::where('taken_at', '>=', $prevStart)->where('taken_at', '<', $halfStart)->orderBy('taken_at')->orderBy('id')->first()
+            ?? VatssaRosterSnapshot::where('taken_at', '<', $snapshot->taken_at)->orderByDesc('taken_at')->first();
+    }
+
+    /** The start of the half month a moment falls in: the 1st or the 15th, at midnight. */
+    public static function halfStart(Carbon $at): Carbon
+    {
+        return $at->day >= 15 ? $at->copy()->setDay(15)->startOfDay() : $at->copy()->startOfMonth();
+    }
+
+    /**
+     * The snapshots that end a period in a list taken in time order: the first of each half month, and the
+     * latest one (the "so far" period).
+     *
+     * @param  Collection<int, VatssaRosterSnapshot>  $snapshots
+     * @return Collection<int, VatssaRosterSnapshot>
+     */
+    public static function periodEnds($snapshots)
+    {
+        $ends = $snapshots->groupBy(fn (VatssaRosterSnapshot $s) => self::halfStart($s->taken_at)->toDateString())->map->first()->values();
+        $last = $snapshots->last();
+        if ($last && ! $ends->contains('id', $last->id)) {
+            $ends->push($last);
+        }
+
+        return $ends;
     }
 
     /**

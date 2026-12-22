@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Training;
 use App\Models\VatssaNoShow;
 use App\Services\VatssaNoShows;
+use App\Services\VatssaPipelines;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -21,6 +22,9 @@ class VatssaNoShowController extends Controller
         $this->authorize('update', $training);
         if (! $training->status->isOpen()) {
             return back()->withErrors('The training is closed.');
+        }
+        if (! VatssaPipelines::inTraining($training)) {
+            return back()->withErrors('A no-show can only be added in Active training or Awaiting exam.');
         }
         $data = $request->validate([
             'session_on' => 'required|date|before_or_equal:today|after:' . $training->created_at->copy()->subDay()->toDateString(),

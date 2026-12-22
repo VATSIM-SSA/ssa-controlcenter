@@ -1,7 +1,8 @@
 {{-- VATSSA: the member's Moodle account, the courses it is enrolled in (live from Moodle, cached for 5 minutes),
      and every exception that applies: waivers on the current training, a manual theory state, passes by override.
-     Staff and mentors only: it holds staff notes, and each view asks Moodle. The member has My training. --}}
-@if(! Auth::user()->is($user))
+     Staff and mentors only: it holds staff notes, and each view asks Moodle. The member has My training.
+     Staff see it on their own page too (Daniël, 22 Dec). --}}
+@if(! Auth::user()->is($user) || Auth::user()->can('vatssaTheoryList'))
 @php
     $mcClient = app(\App\Services\VatssaMoodleClient::class);
     $mcLink = \Illuminate\Support\Facades\DB::table('vatssa_moodle_links')->where('user_id', $user->id)->first();

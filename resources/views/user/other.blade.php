@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Other Users')
+@section('title', 'Non-divisional members')
 
 @section('header')
     @vite(['resources/sass/bootstrap-table.scss', 'resources/js/bootstrap-table.js'])

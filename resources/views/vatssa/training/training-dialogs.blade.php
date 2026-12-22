@@ -17,7 +17,7 @@
 @if($tdOpen && $vt->can->override)
     @php $tdExamNames = $vt->exams->map(fn ($e) => $e->rating->name)->implode(', ') ?: 'this'; @endphp
     <x-vatssa.action-modal id="vtOverride" icon="fa-forward" title="Pass the theory by override" submit="Pass by override" :action="route('vatssa.training.theory', $training->id)"
-        :description="'Counts as a pass of the ' . $tdExamNames . ' theory, now and for any later training. The training moves to Pre-training and joins the waiting list for a mentor today. The student gets the theory complete email.'">
+        :description="'Counts as a pass of the ' . $tdExamNames . ' theory, now and for any later training. The training joins the waiting list for a mentor today. The student gets the theory complete email.'">
         <input type="hidden" name="state" value="overridden">
         <input type="hidden" name="scope" value="permanent">
         <label class="form-label fw-semibold" for="vtOverrideReason">Reason</label>

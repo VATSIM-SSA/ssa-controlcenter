@@ -5,7 +5,7 @@ namespace App\Console\Commands;
 use App\Services\VatssaRosterChanges;
 use Illuminate\Console\Command;
 
-// VATSSA: the division list as it stands today, for Terminal statistics. Scheduled on the 1st and 15th.
+// VATSSA: the division list as it stands today, for Terminal statistics. Scheduled every night (22 Dec; was the 1st and 15th).
 class VatssaRosterSnapshot extends Command
 {
     protected $signature = 'vatssa:roster-snapshot';

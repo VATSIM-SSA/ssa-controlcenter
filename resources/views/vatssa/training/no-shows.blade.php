@@ -6,7 +6,7 @@
     $nsStaffView = auth()->id() !== (int) $training->user_id;
 @endphp
 
-@if($vt->can->update && $training->status->isOpen())
+@if($vt->can->update && \App\Services\VatssaPipelines::inTraining($training))
     <x-vatssa.action-modal id="vtNoShowAdd" icon="fa-user-xmark" tone="#dc3545" title="Add a no-show" submit="Add no-show" submitClass="btn-danger" :action="route('vatssa.training.no-show', $training->id)"
         description="The student did not turn up for a session. It counts only if the session was agreed at least 24 hours ahead, or the student confirmed it. The student is emailed. Nothing closes by itself: staff decide.">
         <div class="current mb-3">So far: <strong>{{ \App\Models\VatssaNoShow::words($nsCounted->count()) }} on this training</strong></div>
