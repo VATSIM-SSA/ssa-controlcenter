@@ -44,8 +44,8 @@ Upstream's status values stay; their meaning is VATSSA's.
 
 | Status (shown as) | Meaning | How a training gets here |
 |---|---|---|
-| In queue (**Theory stage**) | Applied; doing the theory course and exam. | Applying or staff creating it. |
-| Pre-training | Theory done; on the **waiting list** for a mentor. | By itself when theory is passed, overridden or marked not required. |
+| In queue, shown as **Theory stage** | Applied; doing the theory course and exam. | Applying or staff creating it. |
+| Pre-training, shown as **Waiting for a mentor** | Theory done; on the **waiting list** for a mentor. | By itself when theory is passed, overridden or marked not required. |
 | Active training | Training with a mentor. | By itself when a mentor is assigned on the waiting list; or "Mark not ready for exam". |
 | Awaiting exam | Ready for the practical exam. | "Mark ready for exam", or a mentor's Ready for exam request marked done. |
 | Completed | Finished. | "Complete training", only from Awaiting exam with a passed exam report. |

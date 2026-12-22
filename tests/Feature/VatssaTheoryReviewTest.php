@@ -1916,8 +1916,10 @@ class VatssaTheoryReviewTest extends TestCase
     #[Test]
     public function the_waiting_list_on_open_requests_is_one_list_by_queue_date(): void
     {
-        $s3 = $this->training(TrainingStatus::PRE_TRAINING, $this->s3);
+        // S2 is created first, so creation order and pipeline order both say S2: only the queue date puts S3 first.
         $s2 = $this->training(TrainingStatus::PRE_TRAINING);
+        $this->travel(1)->minutes();
+        $s3 = $this->training(TrainingStatus::PRE_TRAINING, $this->s3);
         VatssaTrainingMeta::for($s3)->forceFill(['theory_state' => VatssaTrainingMeta::PASSED, 'queue_date' => now()->subDays(60)])->save();
         VatssaTrainingMeta::for($s2)->forceFill(['theory_state' => VatssaTrainingMeta::PASSED, 'queue_date' => now()->subDays(10)])->save();
 

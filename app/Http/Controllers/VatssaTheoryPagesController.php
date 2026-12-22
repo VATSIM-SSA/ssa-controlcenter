@@ -2,12 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Helpers\InterestStatus;
 use App\Helpers\TrainingStatus;
+use App\Models\Endorsement;
 use App\Models\Rating;
 use App\Models\Training;
 use App\Models\TrainingExamination;
+use App\Models\TrainingInterest;
 use App\Models\User;
 use App\Models\VatssaEmailLog;
+use App\Models\VatssaRequest;
 use App\Models\VatssaTheoryResult;
 use App\Models\VatssaTrainingMeta;
 use App\Services\VatssaPipelines;
@@ -16,6 +20,7 @@ use App\Services\VatssaTheoryStage;
 use App\Services\VatssaTrainingRules;
 use App\Services\VatssaWaitEstimates;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -28,7 +33,7 @@ use Illuminate\View\View;
  */
 class VatssaTheoryPagesController extends Controller
 {
-    public function myTraining(): View|\Illuminate\Http\RedirectResponse
+    public function myTraining(): View|RedirectResponse
     {
         abort_unless(VatssaTheoryStage::on(), 404); // the page describes the theory stage
         $user = Auth::user();
@@ -87,11 +92,11 @@ class VatssaTheoryPagesController extends Controller
 
         $open = Training::where('status', '>=', TrainingStatus::IN_QUEUE->value)->with(['ratings', 'mentors'])->get();
         $metas = VatssaTrainingMeta::peekMany($open);
-        $soloUsers = \App\Models\Endorsement::where('type', 'SOLO')->where('revoked', false)->where('expired', false)
+        $soloUsers = Endorsement::where('type', 'SOLO')->where('revoked', false)->where('expired', false)
             ->where(fn ($q) => $q->whereNull('valid_to')->orWhere('valid_to', '>', now()))->pluck('user_id')->flip();
-        $checks = \App\Models\TrainingInterest::whereIn('training_id', $open->pluck('id'))->whereNull('confirmed_at')
-            ->where('expired', \App\Helpers\InterestStatus::NOT_EXPIRED)->pluck('training_id')->flip();
-        $tasks = \App\Models\VatssaRequest::open()->whereIn('training_id', $open->pluck('id'))->get()->groupBy('training_id');
+        $checks = TrainingInterest::whereIn('training_id', $open->pluck('id'))->whereNull('confirmed_at')
+            ->where('expired', InterestStatus::NOT_EXPIRED)->pluck('training_id')->flip();
+        $tasks = VatssaRequest::open()->whereIn('training_id', $open->pluck('id'))->get()->groupBy('training_id');
 
         $blank = ['theory' => 0, 'waiting' => 0, 'priority' => 0, 'training' => 0, 'mentoring' => 0, 'leave' => 0, 'checks' => 0,
             'exam' => 0, 'solos' => 0, 'tasks' => 0, 'longest' => null];
@@ -125,7 +130,7 @@ class VatssaTheoryPagesController extends Controller
                 $total[$k] = $k === 'longest' ? max($total[$k] ?? 0, $v ?? 0) : $total[$k] + $v;
             }
         }
-        $overdue = \App\Models\VatssaRequest::open()->where('created_at', '<', now()->subWeek())->count();
+        $overdue = VatssaRequest::open()->where('created_at', '<', now()->subWeek())->count();
 
         return view('vatssa.training.pipeline', compact('rows', 'total', 'overdue'));
     }

@@ -2,8 +2,8 @@
 
 namespace App\Services;
 
-use App\Helpers\TrainingStatus;
 use App\Facades\DivisionApi;
+use App\Helpers\TrainingStatus;
 use App\Http\Controllers\TrainingActivityController;
 use App\Models\Endorsement;
 use App\Models\Training;

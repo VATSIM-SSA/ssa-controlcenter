@@ -10,6 +10,7 @@ use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 /**
  * VATSSA: add or remove a no-show on a training (Daniël, 6 Dec). Staff who manage the training:
@@ -30,7 +31,19 @@ class VatssaNoShowController extends Controller
             'session_on' => 'required|date|before_or_equal:today|after:' . $training->created_at->copy()->subDay()->toDateString(),
             'note' => 'nullable|string|max:1000',
         ]);
-        $noShows->add($training, Carbon::parse($data['session_on']), $data['note'] ?? null, Auth::user());
+        // Lock and check again: another action may have moved the training since (Sourcery, PR 74).
+        $added = DB::transaction(function () use ($training, $data, $noShows) {
+            $fresh = Training::whereKey($training->id)->lockForUpdate()->first();
+            if (! $fresh || ! VatssaPipelines::inTraining($fresh)) {
+                return false;
+            }
+            $noShows->add($fresh, Carbon::parse($data['session_on']), $data['note'] ?? null, Auth::user());
+
+            return true;
+        });
+        if (! $added) {
+            return back()->withErrors('A no-show can only be added in Active training or Awaiting exam.');
+        }
 
         return back()->withSuccess('No-show recorded: ' . VatssaNoShow::words(VatssaNoShow::countFor($training->id)) . ' on this training.');
     }

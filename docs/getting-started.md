@@ -102,7 +102,7 @@ Congratulations on successfully logging into your Control Center! As a first-tim
 Open the terminal in the same folder where you ran `docker compose` and execute the following command.
 
 ```shell
-docker compose exec control-center php artisan user:makeadmin
+docker compose exec --user www-data control-center php artisan user:makeadmin
 ```
 
 1. **Confirm the Change**: The script will ask for a VATSIM CID. Enter the demo CID `10000010`.

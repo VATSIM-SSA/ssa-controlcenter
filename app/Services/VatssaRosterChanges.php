@@ -27,8 +27,13 @@ class VatssaRosterChanges
     public function take(): VatssaRosterSnapshot
     {
         $pulledAt = VatssaDiscordState::get('vatsim_pull_at');
-        if (! $pulledAt || Carbon::parse($pulledAt)->lt(now()->subHours(26))) {
-            throw new RuntimeException('The nightly division pull is not from the last day, so no snapshot was taken.');
+        // Today's pull only: a snapshot of yesterday's list would be dated today (Sourcery, PR 74).
+        if (! $pulledAt || ! Carbon::parse($pulledAt)->isToday()) {
+            throw new RuntimeException('Today\'s division pull has not finished, so no snapshot was taken.');
+        }
+        // One snapshot per pull: a second run or a retry keeps the first (Sourcery, PR 74).
+        if ($existing = VatssaRosterSnapshot::where('pulled_at', Carbon::parse($pulledAt))->first()) {
+            return $existing;
         }
 
         $members = DB::table('vatssa_vatsim_members')->where('in_org', true)->whereNotNull('rating')->get(['cid', 'rating']);
@@ -74,21 +79,27 @@ class VatssaRosterChanges
     }
 
     /**
-     * The snapshots that end a period in a list taken in time order: the first of each half month, and the
-     * latest one (the "so far" period).
+     * The snapshots that end a period, from a list in time order: the first of each half month, plus the latest
+     * snapshot of all when it falls inside a half month (the "so far" period). A past year never gets one.
      *
      * @param  Collection<int, VatssaRosterSnapshot>  $snapshots
      * @return Collection<int, VatssaRosterSnapshot>
      */
-    public static function periodEnds($snapshots)
+    public static function periodEnds(Collection $snapshots, ?VatssaRosterSnapshot $latest = null): Collection
     {
         $ends = $snapshots->groupBy(fn (VatssaRosterSnapshot $s) => self::halfStart($s->taken_at)->toDateString())->map->first()->values();
-        $last = $snapshots->last();
-        if ($last && ! $ends->contains('id', $last->id)) {
-            $ends->push($last);
+        if ($latest && $snapshots->contains('id', $latest->id) && ! $ends->contains('id', $latest->id)) {
+            $ends->push($latest);
         }
 
         return $ends;
+    }
+
+    /** Whether a snapshot is the latest of all and closes no half month: its period runs "so far". */
+    public static function isSoFar(VatssaRosterSnapshot $snapshot, ?VatssaRosterSnapshot $latest): bool
+    {
+        return $latest !== null && $snapshot->id === $latest->id
+            && VatssaRosterSnapshot::where('taken_at', '>=', self::halfStart($snapshot->taken_at))->where('taken_at', '<', $snapshot->taken_at)->exists();
     }
 
     /**

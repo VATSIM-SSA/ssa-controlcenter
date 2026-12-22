@@ -216,6 +216,7 @@ class VatssaRequest extends Model
         if ($this->type === 'complete_ok' && $this->training && ! VatssaTrainingRules::mentorFinishes($this->training)) {
             return 'The practical exam is passed. Marking it done completes the training. The Rating upgrade request stays open until the rating is upgraded at VATSIM.';
         }
+
         return $this->type === 'exam_ready' && $this->training && VatssaTrainingRules::mentorFinishes($this->training)
             ? 'Marking it done moves the training to Awaiting exam. Arrange the ' . VatssaTrainingRules::checkoutName($this->training) . ' with the student.' : self::TYPES[$this->type][2];
     }

@@ -2,8 +2,8 @@
 
 namespace Database\Factories;
 
-use App\Models\VatssaTheoryExam;
 use App\Models\Rating;
+use App\Models\VatssaTheoryExam;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**

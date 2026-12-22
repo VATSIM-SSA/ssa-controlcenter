@@ -6,22 +6,27 @@ use App\Helpers\TaskStatus;
 use App\Helpers\TrainingStatus;
 use App\Helpers\VatsimRating;
 use App\Http\Controllers\TrainingActivityController;
+use App\Models\Endorsement;
 use App\Models\Task;
 use App\Models\Training;
 use App\Models\VatssaArchivedExamResult;
+use App\Models\VatssaRequest;
 use App\Models\VatssaTheoryExam;
 use App\Models\VatssaTheoryResult;
-use App\Models\VatssaRequest;
 use App\Models\VatssaTrainingMeta;
 use App\Services\VatssaDiscordGate;
 use App\Services\VatssaMoodleClient;
 use App\Services\VatssaMoodleException;
+use App\Services\VatssaTheory;
 use App\Services\VatssaTheoryFlow;
 use App\Services\VatssaTheoryStage;
 use App\Services\VatssaTrainingRules;
+use App\Tasks\Types\RatingUpgrade;
+use App\Tasks\Types\SoloEndorsement;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -58,7 +63,25 @@ class VatssaTheoryBackfill extends Command
 
     protected $description = 'Bring existing open trainings into the theory stage, without emails';
 
+    /** The old-exam import and the backfill never run at the same time (Sourcery, PR 70). */
+    public const LOCK = VatssaTheoryImportOld::LOCK;
+
     public function handle(): int
+    {
+        $lock = Cache::lock(self::LOCK, 3600);
+        if (! $lock->get()) {
+            $this->error('An old-exam import or the backfill is already running. Nothing was changed; run this again when it ends.');
+
+            return self::FAILURE;
+        }
+        try {
+            return $this->work();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function work(): int
     {
         // Once the stage is on, trainings move through it themselves: a second run could undo that.
         if (VatssaTheoryStage::on() && ! $this->option('dry-run')) {
@@ -243,6 +266,7 @@ class VatssaTheoryBackfill extends Command
         if (! $training->theory_completed) {
             return [null, null];
         }
+
         // The old tick says nothing reliable about when (Daniël, 4 Dec): no theory date, and the queue date
         // falls back to the application, which keeps upstream's own order.
         return [Carbon::parse($training->created_at), 'tick'];
@@ -291,7 +315,7 @@ class VatssaTheoryBackfill extends Command
             $tasks[] = 'Migration: this training does not meet the training type rules (' . $problem . '). Change its type or ratings, or close it.';
         }
         $goesBackToTheory = $source === null && in_array($training->status, [TrainingStatus::IN_QUEUE, TrainingStatus::PRE_TRAINING], true);
-        if ($goesBackToTheory && \App\Models\Endorsement::where('user_id', $training->user_id)->where('type', 'SOLO')->where('revoked', false)->where('expired', false)->exists()) {
+        if ($goesBackToTheory && Endorsement::where('user_id', $training->user_id)->where('type', 'SOLO')->where('revoked', false)->where('expired', false)->exists()) {
             $tasks[] = 'Migration: back in the Theory stage, but the student still holds an active solo endorsement. Revoke it, or check the theory.';
         }
 
@@ -346,8 +370,8 @@ class VatssaTheoryBackfill extends Command
             $name = $task->type()->getName();
             $text = trim((string) ($task->message ?: $task->type()->getText($task)));
             $type = match (true) {
-                $task->type === \App\Tasks\Types\RatingUpgrade::class => 'rating_upgrade',
-                $task->type === \App\Tasks\Types\SoloEndorsement::class => 'solo',
+                $task->type === RatingUpgrade::class => 'rating_upgrade',
+                $task->type === SoloEndorsement::class => 'solo',
                 default => 'other',
             };
             DB::transaction(function () use ($task, $training, $name, $text, $type) {
@@ -359,7 +383,7 @@ class VatssaTheoryBackfill extends Command
                     'created_at' => $task->created_at ?? now(),
                 ]);
                 $task->forceFill(['status' => TaskStatus::DECLINED, 'closed_at' => now()])->save();
-                app(\App\Services\VatssaTheory::class)->log($training, 'Old task moved to the new requests: ' . $name . '.');
+                app(VatssaTheory::class)->log($training, 'Old task moved to the new requests: ' . $name . '.');
             });
         }
 
