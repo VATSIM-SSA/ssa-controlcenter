@@ -53,7 +53,7 @@
         <form method="get" class="vq-search" id="vqForm" autocomplete="off">
             <label for="qCid" class="form-label fw-semibold mb-1">VATSIM CID or name</label>
             <div class="d-flex gap-2">
-                <input id="qCid" name="cid" class="form-control form-control-lg @error('cid') is-invalid @enderror" placeholder="e.g. 1768227 or a name in CC" value="{{ old('cid', $cid) }}" autofocus>
+                <input id="qCid" name="cid" class="form-control form-control-lg @error('cid') is-invalid @enderror" placeholder="VATSIM CID or name in CC" value="{{ old('cid', $cid) }}" autofocus>
                 <button class="btn btn-primary btn-lg text-nowrap" id="vqGo" @if($cid && ($result['status'] ?? null) === 'found') hidden @endif><i class="fas fa-magnifying-glass me-1"></i> Look up</button>
             </div>
             <div class="vq-suggest" id="vqSuggest" hidden></div>

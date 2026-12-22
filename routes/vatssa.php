@@ -3,6 +3,7 @@
 use App\Http\Controllers\VatssaDiscordRuleController;
 use App\Http\Controllers\VatssaDiscordSyncController;
 use App\Http\Controllers\VatssaGroupController;
+use App\Http\Controllers\VatssaMemberRefreshController;
 use App\Http\Controllers\VatssaNoShowController;
 use App\Http\Controllers\VatssaPauseController;
 use App\Http\Controllers\VatssaQueryUserController;
@@ -65,7 +66,7 @@ foreach (array_keys(VatssaTrainingFlags::FLAGS) as $flag) {
         ->defaults('flag', $flag)
         ->name("training.action.{$flag}");
 }
-Route::post('/user/{user}/refresh', [\App\Http\Controllers\VatssaMemberRefreshController::class, 'store'])
+Route::post('/user/{user}/refresh', [VatssaMemberRefreshController::class, 'store'])
     ->middleware('throttle:20,1,vatssa-member-refresh')->name('vatssa.user.refresh');
 Route::post('/user/{user}/discord-sync', [VatssaDiscordSyncController::class, 'store'])
     ->middleware('throttle:30,1,vatssa-discord-button')->name('vatssa.user.discord-sync');
