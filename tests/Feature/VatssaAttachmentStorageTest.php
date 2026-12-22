@@ -135,4 +135,32 @@ class VatssaAttachmentStorageTest extends TestCase
         $this->assertNotFalse($chown);
         $this->assertLessThan(strpos($script, 'exec docker-php-entrypoint'), $chown);
     }
+
+    #[Test]
+    public function the_entrypoint_checks_ownership_of_all_of_storage_not_one_folder(): void
+    {
+        $script = file_get_contents(base_path('container/entrypoint.sh'));
+
+        $this->assertStringContainsString('find "$STORAGE_DIR" ! -user www-data', $script);
+        $this->assertStringNotContainsString('storage/app/public/files', $script, 'a single-folder check misses root-owned cache folders');
+    }
+
+    #[Test]
+    public function the_deploy_runs_artisan_as_the_web_server_user(): void
+    {
+        $script = file_get_contents(base_path('deploy/deploy-cc.sh'));
+
+        $this->assertStringContainsString('run() { docker compose exec -T -u www-data "$SERVICE" "$@"; }', $script);
+        $this->assertDoesNotMatchRegularExpression('/^\s*docker compose exec -T "\$SERVICE" php /m', $script, 'artisan must not run as root');
+    }
+
+    #[Test]
+    public function the_deploy_hands_storage_back_before_the_first_artisan_command(): void
+    {
+        $script = file_get_contents(base_path('deploy/deploy-cc.sh'));
+
+        $chown = strpos($script, 'chown -R www-data:www-data /app/storage');
+        $this->assertNotFalse($chown);
+        $this->assertLessThan(strpos($script, 'run php artisan'), $chown);
+    }
 }

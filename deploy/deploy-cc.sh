@@ -52,7 +52,15 @@ if [ "$status" != "healthy" ]; then
     exit 1
 fi
 
-run() { docker compose exec -T "$SERVICE" "$@"; }
+# Artisan runs as www-data, the user Apache serves as. `docker compose exec` defaults
+# to root, and a root artisan run after optimize:clear recreates cache folders as
+# root; www-data then cannot write the rate limiter or any cached value whose key
+# hashes into them, and those pages answer 500 until someone chowns storage.
+run() { docker compose exec -T -u www-data "$SERVICE" "$@"; }
+
+# Repair anything an earlier root run left behind, before the first artisan command.
+echo "==> Handing storage to www-data"
+docker compose exec -T "$SERVICE" chown -R www-data:www-data /app/storage
 
 # VATSSA is a division, not a subdivision. User.php uses this string as a COLUMN
 # NAME -- where(config('app.mode'), config('app.owner_code')) -- so 'subdivision'
