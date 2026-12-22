@@ -133,7 +133,7 @@
             <tbody>
             @foreach($periods as $period)
                 <tr>
-                    <td><a href="{{ route('vatssa.terminal.stats.period', $period['snapshot']) }}">{{ $period['before']->taken_at->toEuropeanDate() }} to {{ $period['snapshot']->taken_at->toEuropeanDate() }}</a>@if($loop->first && \App\Services\VatssaRosterChanges::halfStart($period['snapshot']->taken_at)->lt($period['snapshot']->taken_at->copy()->startOfDay())) <span class="vt-pill muted ms-1">so far</span>@endif</td>
+                    <td><a href="{{ route('vatssa.terminal.stats.period', $period['snapshot']) }}">{{ $period['before']->taken_at->toEuropeanDate() }} to {{ $period['snapshot']->taken_at->toEuropeanDate() }}</a>@if($period['soFar']) <span class="vt-pill muted ms-1">so far</span>@endif</td>
                     <td class="text-end">{{ $period['snapshot']->member_count }}</td>
                     <td class="text-end">{{ $period['joined'] ?: '-' }}</td>
                     <td class="text-end">{{ $period['left'] ?: '-' }}</td>

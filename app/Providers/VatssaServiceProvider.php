@@ -139,7 +139,7 @@ class VatssaServiceProvider extends ServiceProvider
             $schedule->command('vatssa:vatsim-pull --lookups')->everyMinute()->withoutOverlapping(15)->runInBackground();
             $schedule->command('vatssa:discord-daily')->dailyAt('06:00');
             // Terminal statistics: the division list every night, after the morning pull (Daniël, 22 Dec; was the 1st and 15th).
-            $schedule->command('vatssa:roster-snapshot')->dailyAt('06:15');
+            $schedule->command('vatssa:roster-snapshot')->dailyAt('06:15')->withoutOverlapping();
         });
 
         Event::listen(CommandStarting::class, fn (CommandStarting $event) => VatssaVatsimFacts::atcJob((string) $event->command, true));

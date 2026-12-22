@@ -438,7 +438,7 @@ The outcome email goes to the address the request came from, which is never stor
 (`VatssaTerminal::draftComment`, always starting `SSA | `) and may be reworded before it is
 copied; the log keeps the words added. The old sheet's presets (SSA-VT-001 to 016) are seeded
 for history only. Statistics: `vatssa:roster-snapshot` copies
-the nightly division list (`vatssa_vatsim_members`) on the 1st and 15th, no VATSIM call;
+the nightly division list (`vatssa_vatsim_members`) every night (compared per half month since 22 Dec; was the 1st and 15th), no VATSIM call;
 joins, leaves (destination from the existing leaver checks) and rating changes between
 snapshots, with rating changes missing from the log flagged unless to or from INA/SUS.
 Query user at `/query-user`: public `GET /v2/members/{cid}`, any staff member, cached

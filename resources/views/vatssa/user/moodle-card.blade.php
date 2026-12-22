@@ -1,8 +1,8 @@
 {{-- VATSSA: the member's Moodle account, the courses it is enrolled in (live from Moodle, cached for 5 minutes),
      and every exception that applies: waivers on the current training, a manual theory state, passes by override.
      Staff and mentors only: it holds staff notes, and each view asks Moodle. The member has My training.
-     Staff see it on their own page too (Daniël, 22 Dec). --}}
-@if(! Auth::user()->is($user) || Auth::user()->can('vatssaTheoryList'))
+     Anyone with a staff role sees it on their own page too (Daniël, 22 Dec). --}}
+@if(! Auth::user()->is($user) || Auth::user()->can('vatssaQueryUser'))
 @php
     $mcClient = app(\App\Services\VatssaMoodleClient::class);
     $mcLink = \Illuminate\Support\Facades\DB::table('vatssa_moodle_links')->where('user_id', $user->id)->first();
@@ -24,7 +24,9 @@
 
                 return [$id, $id ? $mcClient->userCourses($id) : []];
             });
-        } catch (\App\Services\VatssaMoodleException $e) {
+        } catch (\Throwable $e) {
+            // Any failure, not only the client's own (Sourcery, PR 74): the rest of the member page must still show.
+            report($e);
             \Illuminate\Support\Facades\Cache::put('vatssa-moodle-down', true, 60);
             $mcError = 'Moodle could not be reached just now.';
         }

@@ -431,7 +431,7 @@ class VatssaTerminalTest extends TestCase
         }
 
         VatssaDiscordState::put('vatsim_pull_at', now()->subDays(2)->toIso8601String());
-        $this->expectExceptionMessage('not from the last day');
+        $this->expectExceptionMessage('pull has not finished');
         try {
             $changes->take();
         } finally {
