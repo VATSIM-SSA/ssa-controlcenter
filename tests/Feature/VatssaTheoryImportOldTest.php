@@ -195,7 +195,7 @@ class VatssaTheoryImportOldTest extends TestCase
         $this->artisan('vatssa:theory-import-old', ['file' => $this->csv, '--rating' => 'S2'])->assertSuccessful();
         $this->artisan('vatssa:theory-import-old', ['file' => $this->csv, '--rating' => 'S2'])->assertSuccessful();
 
-        $this->assertSame([12.0, 17.0], VatssaArchivedExamResult::where('user_id', 1000001)->orderBy('seq')->pluck('grade')->all(),
+        $this->assertSame([12.0, 17.0], VatssaArchivedExamResult::where('user_id', 1000001)->orderBy('grade')->pluck('grade')->all(),
             'The later attempt in the same minute no longer overwrites the first.');
         $this->assertTrue(VatssaArchivedExamResult::where('user_id', 1000002)->value('passed'), 'A comma in the date is read.');
         $this->assertSame(3, VatssaArchivedExamResult::count());
@@ -222,5 +222,19 @@ class VatssaTheoryImportOldTest extends TestCase
 
         $lock->release();
         $this->artisan('vatssa:theory-import-old', ['file' => $this->csv, '--rating' => 'S2'])->assertSuccessful();
+    }
+
+    #[Test]
+    public function a_later_export_in_another_order_or_with_fewer_rows_overwrites_nothing(): void
+    {
+        $this->writeCsv([[1000001, 'Finished', '9 August 2022  12:02 PM', '12'], [1000001, 'Finished', '9 August 2022  12:02 PM', '17']]);
+        $this->artisan('vatssa:theory-import-old', ['file' => $this->csv, '--rating' => 'S2'])->assertSuccessful();
+
+        $this->writeCsv([[1000001, 'Finished', '9 August 2022  12:02 PM', '17']]);
+        $this->artisan('vatssa:theory-import-old', ['file' => $this->csv, '--rating' => 'S2'])->assertSuccessful();
+        $this->writeCsv([[1000001, 'Finished', '9 August 2022  12:02 PM', '17'], [1000001, 'Finished', '9 August 2022  12:02 PM', '12']]);
+        $this->artisan('vatssa:theory-import-old', ['file' => $this->csv, '--rating' => 'S2'])->assertSuccessful();
+
+        $this->assertSame([12.0, 17.0], VatssaArchivedExamResult::where('user_id', 1000001)->orderBy('grade')->pluck('grade')->all());
     }
 }

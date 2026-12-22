@@ -8,6 +8,7 @@ use App\Models\VatssaTerminalAction;
 use App\Models\VatssaTerminalQuery;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -26,6 +27,22 @@ class VatssaRosterChanges
 
     public function take(): VatssaRosterSnapshot
     {
+        // One snapshot at a time, so two runs for one pull cannot both insert (Sourcery, PR 75).
+        $lock = Cache::lock('vatssa-roster-snapshot', 600);
+        if (! $lock->get()) {
+            throw new RuntimeException('Another snapshot is being taken.');
+        }
+        try {
+            // The pull time and the list are read in one transaction, and the pull writes both in one, so the
+            // snapshot never pairs one pull's time with another pull's list (Sourcery, PR 75).
+            return DB::transaction(fn () => $this->takeNow());
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function takeNow(): VatssaRosterSnapshot
+    {
         $pulledAt = VatssaDiscordState::get('vatsim_pull_at');
         // Today's pull only: a snapshot of yesterday's list would be dated today (Sourcery, PR 74).
         if (! $pulledAt || ! Carbon::parse($pulledAt)->isToday()) {
@@ -41,16 +58,14 @@ class VatssaRosterChanges
             throw new RuntimeException('The division list is empty, so no snapshot was taken.');
         }
 
-        return DB::transaction(function () use ($members, $pulledAt) {
-            $snapshot = VatssaRosterSnapshot::create(['taken_at' => now(), 'pulled_at' => Carbon::parse($pulledAt), 'member_count' => $members->count()]);
-            foreach ($members->chunk(500) as $chunk) {
-                DB::table('vatssa_roster_snapshot_members')->insert($chunk->map(fn ($m) => [
-                    'snapshot_id' => $snapshot->id, 'cid' => (int) $m->cid, 'rating' => (int) $m->rating,
-                ])->values()->all());
-            }
+        $snapshot = VatssaRosterSnapshot::create(['taken_at' => now(), 'pulled_at' => Carbon::parse($pulledAt), 'member_count' => $members->count()]);
+        foreach ($members->chunk(500) as $chunk) {
+            DB::table('vatssa_roster_snapshot_members')->insert($chunk->map(fn ($m) => [
+                'snapshot_id' => $snapshot->id, 'cid' => (int) $m->cid, 'rating' => (int) $m->rating,
+            ])->values()->all());
+        }
 
-            return $snapshot;
-        });
+        return $snapshot;
     }
 
     /**

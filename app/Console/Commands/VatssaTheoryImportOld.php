@@ -33,7 +33,8 @@ class VatssaTheoryImportOld extends Command
 
     public function handle(): int
     {
-        $lock = Cache::lock(self::LOCK, 3600);
+        // Six hours: far longer than either run takes (minutes), and a crashed run still frees it (Sourcery, PR 75).
+        $lock = Cache::lock(self::LOCK, 6 * 3600);
         if (! $lock->get()) {
             $this->error('An old-exam import or the backfill is already running. Nothing was changed; run this again when it ends.');
 
@@ -129,8 +130,10 @@ class VatssaTheoryImportOld extends Command
             $passed = $grade >= $max * VatssaArchivedExamResult::PASS_SHARE - 0.00001;
             $count['attempts']++;
             $count['passes'] += $passed ? 1 : 0;
-            // Two attempts in one minute stay apart: the n-th in the file for that member and minute (Sourcery, PR 70).
-            $minute = $cid . '|' . $at->format('Y-m-d H:i');
+            // Two attempts in one minute stay apart (PR 70). The key holds the grade too, and `seq` only counts identical
+            // attempts (same member, minute and grade), so a later export in another order or with fewer rows can never
+            // overwrite a different attempt (Sourcery, PR 75).
+            $minute = $cid . '|' . $at->format('Y-m-d H:i') . '|' . $grade;
             $seq = $seen[$minute] = isset($seen[$minute]) ? $seen[$minute] + 1 : 0;
             $results[] = ['user_id' => (int) $cid, 'rating_id' => $rating->id, 'exam' => $exam, 'finished_at' => $at, 'seq' => $seq,
                 'grade' => $grade, 'max_grade' => $max, 'score_percent' => round(min(100, $grade / $max * 100), 2), 'passed' => $passed];
@@ -143,10 +146,10 @@ class VatssaTheoryImportOld extends Command
             ->whereHas('ratings', fn ($q) => $q->where('ratings.id', $rating->id))->distinct()->count('user_id');
 
         // New rows: those whose key is not stored yet, counted for a dry run too (Sourcery, PR 70).
-        $key = fn ($userId, $examName, $finished, $seq) => $userId . '|' . $examName . '|' . Carbon::parse($finished)->utc()->format('Y-m-d H:i:s') . '|' . $seq;
+        $key = fn ($userId, $finished, $grade, $seq) => $userId . '|' . Carbon::parse($finished)->utc()->format('Y-m-d H:i:s') . '|' . number_format((float) $grade, 2, '.', '') . '|' . $seq;
         $stored = VatssaArchivedExamResult::where('rating_id', $rating->id)->where('exam', $exam)->whereIn('user_id', $cids)
-            ->get(['user_id', 'exam', 'finished_at', 'seq'])->map(fn ($r) => $key($r->user_id, $r->exam, $r->finished_at, $r->seq))->flip();
-        $count['new'] = collect($results)->reject(fn ($r) => isset($stored[$key($r['user_id'], $r['exam'], $r['finished_at'], $r['seq'])]))->count();
+            ->get(['user_id', 'finished_at', 'grade', 'seq'])->map(fn ($r) => $key($r->user_id, $r->finished_at, $r->grade, $r->seq))->flip();
+        $count['new'] = collect($results)->reject(fn ($r) => isset($stored[$key($r['user_id'], $r['finished_at'], $r['grade'], $r['seq'])]))->count();
 
         if (! $this->option('dry-run')) {
             // One statement per chunk on the unique key: a second import running at the same time cannot make this
@@ -154,7 +157,7 @@ class VatssaTheoryImportOld extends Command
             $now = now();
             foreach (array_chunk($results, 200) as $chunk) {
                 VatssaArchivedExamResult::upsert(array_map(fn ($r) => $r + ['created_at' => $now, 'updated_at' => $now], $chunk),
-                    ['user_id', 'rating_id', 'exam', 'finished_at', 'seq'], ['grade', 'max_grade', 'score_percent', 'passed', 'updated_at']);
+                    ['user_id', 'rating_id', 'exam', 'finished_at', 'grade', 'seq'], ['max_grade', 'score_percent', 'passed', 'updated_at']);
             }
         }
 

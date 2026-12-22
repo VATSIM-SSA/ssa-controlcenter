@@ -6,6 +6,7 @@ use App\Models\Training;
 use App\Models\User;
 use App\Models\VatssaNoShow;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The no-show count (Daniël, 6 and 10 Dec). Staff add one directly, or by marking a mentor's No-show request
@@ -28,11 +29,17 @@ class VatssaNoShows
         $this->theory->log($training, sprintf('No-show recorded%s: %s on this training.%s', $sessionOn ? ' for the session of ' . $sessionOn->toEuropeanDate() : '',
             VatssaNoShow::words($count), $note ? ' ' . $note : ''), $by);
 
-        // The student hears about every no-show (Daniël, 6 Dec), with what the policy says.
-        $this->mail->send($training, 'no_show_recorded', [
-            'session' => $sessionOn ? $sessionOn->toEuropeanDate() : 'a recent date (reported ' . now()->toEuropeanDate() . ')',
-            'no_shows' => VatssaNoShow::words($count),
-        ]);
+        // The student hears about every no-show (Daniël, 6 Dec), with what the policy says. Only once the no-show is
+        // saved: a failed send never undoes it, and a rollback never leaves an email behind (Sourcery, PR 75).
+        $details = ['session' => $sessionOn ? $sessionOn->toEuropeanDate() : 'a recent date (reported ' . now()->toEuropeanDate() . ')',
+            'no_shows' => VatssaNoShow::words($count)];
+        DB::afterCommit(function () use ($training, $details) {
+            try {
+                $this->mail->send($training, 'no_show_recorded', $details);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        });
 
         return $noShow;
     }
