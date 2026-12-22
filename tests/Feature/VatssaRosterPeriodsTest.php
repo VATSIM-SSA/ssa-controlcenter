@@ -105,4 +105,16 @@ class VatssaRosterPeriodsTest extends TestCase
         $this->artisan('vatssa:roster-snapshot')->assertSuccessful();
         $this->assertSame(1, VatssaRosterSnapshot::count(), 'A second run for the same pull keeps the first snapshot.');
     }
+
+    #[Test]
+    public function no_snapshot_while_the_pull_is_running(): void
+    {
+        VatssaDiscordState::put('vatsim_pull_at', now()->toIso8601String());
+        VatssaDiscordState::put('vatsim_pull_running', now()->toIso8601String());
+        DB::table('vatssa_vatsim_members')->insert(['cid' => 1500001, 'in_org' => true, 'rating' => 3]);
+        $this->artisan('vatssa:roster-snapshot')->assertFailed();
+
+        VatssaDiscordState::put('vatsim_pull_running', null);
+        $this->artisan('vatssa:roster-snapshot')->assertSuccessful();
+    }
 }

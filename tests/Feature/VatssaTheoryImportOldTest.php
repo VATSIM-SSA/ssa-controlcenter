@@ -237,4 +237,12 @@ class VatssaTheoryImportOldTest extends TestCase
 
         $this->assertSame([12.0, 17.0], VatssaArchivedExamResult::where('user_id', 1000001)->orderBy('grade')->pluck('grade')->all());
     }
+
+    #[Test]
+    public function grades_that_round_alike_stay_two_attempts(): void
+    {
+        $this->writeCsv([[1000001, 'Finished', '9 August 2022  12:02 PM', '16.004'], [1000001, 'Finished', '9 August 2022  12:02 PM', '16.001']]);
+        $this->artisan('vatssa:theory-import-old', ['file' => $this->csv, '--rating' => 'S2'])->assertSuccessful();
+        $this->assertSame(2, VatssaArchivedExamResult::where('user_id', 1000001)->count());
+    }
 }

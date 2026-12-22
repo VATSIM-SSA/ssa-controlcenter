@@ -6,7 +6,6 @@ use App\Models\Training;
 use App\Models\User;
 use App\Models\VatssaNoShow;
 use Carbon\Carbon;
-use Illuminate\Support\Facades\DB;
 
 /**
  * The no-show count (Daniël, 6 and 10 Dec). Staff add one directly, or by marking a mentor's No-show request
@@ -33,13 +32,20 @@ class VatssaNoShows
         // saved: a failed send never undoes it, and a rollback never leaves an email behind (Sourcery, PR 75).
         $details = ['session' => $sessionOn ? $sessionOn->toEuropeanDate() : 'a recent date (reported ' . now()->toEuropeanDate() . ')',
             'no_shows' => VatssaNoShow::words($count)];
-        DB::afterCommit(function () use ($training, $details) {
+        // Queued after commit: with a queue worker the job is stored with the no-show, so a stopped process or a failed
+        // send is retried and ends in failed_jobs instead of vanishing (Sourcery, PR 76). On the sync queue a failed
+        // send is reported, never turned into an error page for a no-show that is already saved.
+        $trainingId = $training->id;
+        dispatch(function () use ($trainingId, $details) {
             try {
-                $this->mail->send($training, 'no_show_recorded', $details);
+                app(VatssaTrainingMail::class)->send(Training::findOrFail($trainingId), 'no_show_recorded', $details);
             } catch (\Throwable $e) {
+                if (config('queue.default') !== 'sync') {
+                    throw $e;
+                }
                 report($e);
             }
-        });
+        })->afterCommit();
 
         return $noShow;
     }

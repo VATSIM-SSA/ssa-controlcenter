@@ -126,7 +126,7 @@ class VatssaTheoryImportOld extends Command
 
                 continue;
             }
-            $grade = (float) $gradeText;
+            $grade = round((float) $gradeText, 2); // as stored (DECIMAL 6,2), so the key and seq agree (Sourcery, PR 76)
             $passed = $grade >= $max * VatssaArchivedExamResult::PASS_SHARE - 0.00001;
             $count['attempts']++;
             $count['passes'] += $passed ? 1 : 0;
