@@ -118,9 +118,6 @@
                 @can('vatssaQueryUser')
                     <a href="{{ route('vatssa.query-user', ['cid' => $user->id]) }}" class="btn btn-outline-secondary" title="Query user: the public VATSIM record" aria-label="Query user"><i class="fas fa-magnifying-glass"></i></a>
                 @endcan
-                @if($user->division == 'EUD' && $mpViewer->can('users.manage'))
-                    <a href="https://core.vateud.net/manage/controller/{{ $user->id }}/view" target="_blank" rel="noopener" class="btn btn-outline-secondary" title="VATEUD Core profile"><i class="fa-solid fa-earth-europe"></i></a>
-                @endif
                 @if($mpCreate)
                     <div class="dropdown">
                         <button type="button" class="btn btn-success dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i class="fas fa-plus"></i><span class="vt-lbl-create"> Create</span></button>
