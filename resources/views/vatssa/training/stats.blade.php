@@ -9,6 +9,7 @@
 @include('vatssa.theory._style')
 @php
     $fmt = fn ($v, $suffix = '') => $v === null ? '–' : rtrim(rtrim(number_format((float) $v, 1), '0'), '.') . $suffix;
+    $days = fn ($v, $suffix = ' days') => $v === null ? '–' : (int) round((float) $v) . $suffix;
     $all = collect($rows)->firstWhere('pipeline', 'All');
     $cards = collect($rows)->whereIn('pipeline', ['S1', 'S2', 'S3', 'C1'])->values();
     ['rows' => $pipe, 'total' => $now, 'overdue' => $overdue] = $pipeline;
@@ -19,7 +20,7 @@
     .vt-flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; margin-bottom: 1.25rem; }
     .vt-flow .st { border: 1px solid var(--bs-border-color); border-radius: .75rem; padding: 1rem 1.1rem; background: var(--bs-body-bg); }
     .vt-flow .st.hot { border-color: #e0a526; }
-    .vt-flow .lbl, .vt-card .lbl, .vt-sum .lbl { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--bs-secondary-color); font-weight: 700; }
+    .vt-flow .lbl { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--bs-secondary-color); font-weight: 700; }
     .vt-flow .num { font-size: 2.6rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
     .vt-flow .st.hot .num { color: #e0a526; }
     .vt-flow .sub { font-size: .85rem; color: var(--bs-secondary-color); }
@@ -30,16 +31,18 @@
     .vt-pipe .det .bad { color: #e5484d; }
     .vt-need { border-left: 4px solid #e0a526; padding: .75rem 1rem; background: var(--bs-body-bg); border-radius: .5rem; }
     .vt-need .n { font-weight: 700; color: #e0a526; min-width: 2.2rem; display: inline-block; font-variant-numeric: tabular-nums; }
-    .vt-sum { display: flex; flex-wrap: wrap; gap: 2rem; margin: .25rem 0 1.25rem; }
-    .vt-sum .v { font-size: 1.9rem; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
-    .vt-sum .h { font-size: .85rem; color: var(--bs-secondary-color); }
+    .vt-flow-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .vt-flow .unit { font-size: 1rem; font-weight: 400; color: var(--bs-secondary-color); }
+    .vt-period .form-control { width: 9.5rem; }
     .vt-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
-    .vt-card { border: 1px solid var(--bs-border-color); border-radius: .5rem; padding: 1.1rem 1.2rem; background: var(--bs-body-bg); }
-    .vt-card h3 { font-size: 1.3rem; font-weight: 700; margin: 0 0 .8rem; display: flex; justify-content: space-between; align-items: center; }
-    .vt-card .sec { border-top: 1px solid var(--bs-border-color); padding: .7rem 0 .2rem; }
-    .vt-card .r { display: flex; justify-content: space-between; gap: .5rem; margin-top: .25rem; font-variant-numeric: tabular-nums; }
-    .vt-card .r b { white-space: nowrap; }
-    .vt-good { color: #3fb37f; } .vt-warn { color: #e0a526; } .vt-bad { color: #e5484d; }
+    .vt-cards > .card { margin-bottom: 0 !important; }
+    .vt-group { padding: .75rem 1.1rem .6rem; }
+    .vt-group + .vt-group { border-top: 1px solid var(--bs-border-color); }
+    .vt-group .lbl { font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: var(--bs-secondary-color); font-weight: 700; margin-bottom: .2rem; }
+    .vt-group .r { display: flex; justify-content: space-between; gap: .75rem; padding: .18rem 0; font-variant-numeric: tabular-nums; }
+    .vt-group .r span { color: var(--bs-secondary-color); }
+    .vt-group .r b { white-space: nowrap; font-weight: 600; }
+    .vt-warn { color: #e0a526; }
     @media (max-width: 1100px) { .vt-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 900px) { .vt-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
@@ -83,55 +86,48 @@
     </div>
 @endif
 
-{{-- The period --}}
-<div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mt-4 mb-2">
-    <div><h4 class="mb-0">Theory and waiting</h4><div class="vt-muted">{{ $period }} · all areas and training types</div></div>
-    <form method="GET" class="d-flex flex-wrap gap-2 align-items-end">
-        <div><label class="form-label small mb-0">From</label><input type="date" name="from" class="form-control form-control-sm" value="{{ $from->format('Y-m-d') }}"></div>
-        <div><label class="form-label small mb-0">To</label><input type="date" name="to" class="form-control form-control-sm" value="{{ $to->format('Y-m-d') }}"></div>
-        <button class="btn btn-sm btn-primary">Show</button>
-        <div class="btn-group btn-group-sm ms-1">
-            @foreach([3 => '3 months', 6 => '6 months', 12 => '12 months'] as $months => $label)
-                <a class="btn btn-outline-secondary" href="?from={{ now()->subMonths($months)->format('Y-m-d') }}&to={{ now()->format('Y-m-d') }}">{{ $label }}</a>
-            @endforeach
-        </div>
+{{-- The period: same tiles and cards as the top, so the page reads as one (22 Dec). --}}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2 mb-3">
+    <div><h5 class="mb-0 fw-bold">Theory and waiting</h5><div class="vt-muted small">{{ $period }} · all areas and training types</div></div>
+    <form method="GET" class="d-flex flex-wrap gap-2 align-items-center vt-period">
+        @foreach([3 => '3 months', 6 => '6 months', 12 => '12 months'] as $months => $label)
+            <a class="btn btn-sm {{ $from->isSameDay(now()->subMonths($months)) && $to->isToday() ? 'btn-primary' : 'btn-outline-secondary' }}" href="?from={{ now()->subMonths($months)->format('Y-m-d') }}&to={{ now()->format('Y-m-d') }}">{{ $label }}</a>
+        @endforeach
+        <input type="date" name="from" class="form-control form-control-sm" value="{{ $from->format('Y-m-d') }}" aria-label="From">
+        <input type="date" name="to" class="form-control form-control-sm" value="{{ $to->format('Y-m-d') }}" aria-label="To">
+        <button class="btn btn-sm btn-outline-primary">Show</button>
     </form>
 </div>
 
-<div class="vt-sum">
-    <div><div class="lbl">Days until a mentor</div><div class="v">{{ $fmt($all['historical_wait']) }}<span class="fs-6 vt-muted"> days</span></div><div class="h">average, for those who got one</div></div>
-    <div><div class="lbl">Waiting over 3 months</div><div class="v {{ $all['over_3_months'] ? 'vt-warn' : '' }}">{{ $all['over_3_months'] }}</div><div class="h">{{ $all['over_2_months'] }} over 2 months</div></div>
-    <div><div class="lbl">Theory pass rate</div><div class="v vt-good">{{ $fmt($all['pass_rate'], '%') }}</div><div class="h">pass on first try {{ $fmt($all['first_pass_rate'], '%') }}</div></div>
-    <div><div class="lbl">CPT pass on first try</div><div class="v">{{ $fmt($all['cpt_first_pass'], '%') }}</div><div class="h">{{ $all['active'] }} in training now</div></div>
+<div class="vt-flow vt-flow-4">
+    <div class="st"><div class="lbl">Wait for a mentor</div><div class="num">{{ $days($all['historical_wait'], '') }}<span class="unit"> days</span></div><div class="sub">average, until a mentor was assigned</div></div>
+    <div class="st {{ $all['over_3_months'] ? 'hot' : '' }}"><div class="lbl">Waiting over 3 months</div><div class="num">{{ $all['over_3_months'] }}</div><div class="sub">{{ $all['over_2_months'] }} waiting over 2 months</div></div>
+    <div class="st"><div class="lbl">Theory pass rate</div><div class="num">{{ $fmt($all['pass_rate'], '%') }}</div><div class="sub">{{ $fmt($all['first_pass_rate'], '%') }} pass on the first try</div></div>
+    <div class="st"><div class="lbl">CPT pass on first try</div><div class="num">{{ $fmt($all['cpt_first_pass'], '%') }}</div><div class="sub">{{ $all['active'] }} in training now</div></div>
 </div>
 
-<div class="vt-cards mb-4">
+<div class="vt-cards">
     @foreach($cards as $c)
-        <div class="vt-card">
-            <h3>{{ $c['pipeline'] }}<span class="vt-pill muted">{{ $c['active'] }} in training</span></h3>
-            <div class="sec">
-                <div class="lbl">Theory</div>
-                <div class="r"><span>In the stage</span><b>{{ $c['in_theory'] }}</b></div>
-                <div class="r"><span>Pass rate</span><b class="vt-good">{{ $fmt($c['pass_rate'], '%') }}</b></div>
+        <x-vatssa.card :title="$c['pipeline']" icon="fa-graduation-cap" :note="$c['active'] . ' in training'" bodyClass="p-0">
+            <div class="vt-group"><div class="lbl">Theory</div>
+                <div class="r"><span>Doing the theory now</span><b>{{ $c['in_theory'] }}</b></div>
+                <div class="r"><span>Pass rate</span><b>{{ $fmt($c['pass_rate'], '%') }}</b></div>
                 <div class="r"><span>Pass on first try</span><b>{{ $fmt($c['first_pass_rate'], '%') }}</b></div>
-                <div class="r"><span>Average days to pass</span><b>{{ $fmt($c['days_to_pass']) }}</b></div>
+                <div class="r"><span>Average days to pass</span><b>{{ $days($c['days_to_pass']) }}</b></div>
             </div>
-            <div class="sec">
-                <div class="lbl">Waiting for a mentor</div>
+            <div class="vt-group"><div class="lbl">Waiting for a mentor</div>
                 <div class="r"><span>Waiting now</span><b class="{{ $c['waiting_now'] ? 'vt-warn' : '' }}">{{ $c['waiting_now'] }}</b></div>
-                <div class="r"><span>Days until a mentor</span><b>{{ $fmt($c['historical_wait']) }}</b></div>
-                <div class="r"><span>Longest now</span><b>{{ $fmt($c['longest_wait'], ' days') }}</b></div>
-                <div class="r"><span>Over 2 months</span><b class="{{ $c['over_2_months'] ? 'vt-warn' : '' }}">{{ $c['over_2_months'] }}</b></div>
-                <div class="r"><span>Over 3 months</span><b class="{{ $c['over_3_months'] ? 'vt-bad' : '' }}">{{ $c['over_3_months'] }}</b></div>
+                <div class="r"><span>Avg. wait for a mentor</span><b>{{ $days($c['historical_wait']) }}</b></div>
+                <div class="r"><span>Longest current wait</span><b>{{ $days($c['longest_wait']) }}</b></div>
+                <div class="r"><span>Waiting over 2 months</span><b class="{{ $c['over_2_months'] ? 'vt-warn' : '' }}">{{ $c['over_2_months'] }}</b></div>
+                <div class="r"><span>Waiting over 3 months</span><b class="{{ $c['over_3_months'] ? 'vt-warn' : '' }}">{{ $c['over_3_months'] }}</b></div>
             </div>
-            <div class="sec">
-                <div class="lbl">Training</div>
+            <div class="vt-group"><div class="lbl">Training</div>
                 <div class="r"><span>Students per mentor</span><b>{{ $fmt($c['per_mentor']) }}</b></div>
-                <div class="r"><span>Sessions to rating</span><b>{{ $fmt($c['sessions_to_rating']) }}</b></div>
-                <div class="r"><span>CPT pass on first try</span><b class="vt-good">{{ $fmt($c['cpt_first_pass'], '%') }}</b></div>
+                <div class="r"><span>Sessions to a rating</span><b>{{ $fmt($c['sessions_to_rating']) }}</b></div>
+                <div class="r"><span>CPT pass on first try</span><b>{{ $fmt($c['cpt_first_pass'], '%') }}</b></div>
             </div>
-        </div>
+        </x-vatssa.card>
     @endforeach
 </div>
-<p class="vt-muted small">Days until a mentor: from the queue date to the start of Active training, for trainings that started in the period. Over 2 or 3 months: waiting now, by queue date. Pass rates count Moodle attempts in the period.</p>
 @endsection
