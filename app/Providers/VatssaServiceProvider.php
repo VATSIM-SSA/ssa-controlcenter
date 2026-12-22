@@ -140,6 +140,8 @@ class VatssaServiceProvider extends ServiceProvider
             $schedule->command('vatssa:discord-daily')->dailyAt('06:00');
             // Terminal statistics: the division list every night, after the morning pull (Daniël, 22 Dec; was the 1st and 15th).
             $schedule->command('vatssa:roster-snapshot')->dailyAt('06:15')->withoutOverlapping();
+            // The Discord bot going quiet: email and webhook to tech, once each way (22 Dec).
+            $schedule->command('vatssa:bot-watch')->everyMinute()->withoutOverlapping();
         });
 
         Event::listen(CommandStarting::class, fn (CommandStarting $event) => VatssaVatsimFacts::atcJob((string) $event->command, true));
