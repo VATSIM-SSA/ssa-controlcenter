@@ -213,6 +213,11 @@ class VatssaDiscordSyncController extends Controller
         ]);
         $limit = (int) ($input['limit'] ?? 20);
         $now = now();
+        // The bot's heartbeat for vatssa:bot-watch: written at most once a minute (it claims every few seconds).
+        $seen = VatssaDiscordState::get('bot_seen_at');
+        if (! $seen || Carbon::parse($seen)->lt($now->copy()->subMinute())) {
+            VatssaDiscordState::put('bot_seen_at', $now->toIso8601String());
+        }
         if (isset($input['status'])) {
             VatssaDiscordState::put(self::BOT_STATUS, [...$input['status'], 'seen_at' => $now->toIso8601String()]);
         }

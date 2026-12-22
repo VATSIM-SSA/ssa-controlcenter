@@ -51,3 +51,5 @@ On a member's profile, under their VATSIM ID and name:
 
 ---
 *VATSSA Control Center documentation © 2026 Daniël Schoonraad*
+
+**Bot offline alert (22 Dec 2026).** Every queue claim (every few seconds) records `bot_seen_at`, at most once a minute. `vatssa:bot-watch` runs every minute: after 10 quiet minutes it emails `VATSSA_TECH_ALERT_EMAIL` (default tech@vatssa.com) and posts to `VATSSA_TECH_ALERT_WEBHOOK` when set (a Discord webhook URL; keep it in `.env` only); once more when the bot is back. The bot cannot post this itself while it is down.

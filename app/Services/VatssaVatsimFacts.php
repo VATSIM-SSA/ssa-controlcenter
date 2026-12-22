@@ -84,7 +84,7 @@ class VatssaVatsimFacts
             }
         }
 
-        DB::transaction(function () use ($rows, $onList, $owner, $now) {
+        DB::transaction(function () use ($rows, $onList, $owner, $now, $items) {
             foreach ($rows->chunk(500) as $chunk) {
                 DB::table(self::TABLE)->upsert($chunk->values()->all(), ['cid'], ['rating', 'division', 'in_org', 'source', 'needs_lookup', 'fetched_at', 'checked_at']);
             }
@@ -108,10 +108,10 @@ class VatssaVatsimFacts
             foreach ($live->chunk(500) as $chunk) {
                 DB::table(self::TABLE)->upsert($chunk->values()->all(), ['cid'], ['rating', 'division', 'in_org', 'source', 'needs_lookup', 'fetched_at', 'checked_at']);
             }
+            // With the list, in the same transaction: a roster snapshot reads both as one version (Sourcery, PR 75).
+            VatssaDiscordState::put('vatsim_pull_count', $items->count());
+            VatssaDiscordState::put('vatsim_pull_at', $now->toIso8601String());
         });
-
-        VatssaDiscordState::put('vatsim_pull_count', $items->count());
-        VatssaDiscordState::put('vatsim_pull_at', $now->toIso8601String());
 
         // A saved user queues itself; this is for people with no CC account.
         $changed = $rows->filter(fn ($row) => ! $ccUsers->has($row['cid']) && ($old = $before->get($row['cid']))

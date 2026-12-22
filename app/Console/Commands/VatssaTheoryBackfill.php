@@ -68,7 +68,8 @@ class VatssaTheoryBackfill extends Command
 
     public function handle(): int
     {
-        $lock = Cache::lock(self::LOCK, 3600);
+        // Six hours: far longer than either run takes (minutes), and a crashed run still frees it (Sourcery, PR 75).
+        $lock = Cache::lock(self::LOCK, 6 * 3600);
         if (! $lock->get()) {
             $this->error('An old-exam import or the backfill is already running. Nothing was changed; run this again when it ends.');
 
