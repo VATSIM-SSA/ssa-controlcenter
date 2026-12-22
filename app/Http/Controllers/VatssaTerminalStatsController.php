@@ -13,7 +13,7 @@ use Illuminate\View\View;
 
 /**
  * VATSSA: Membership statistics, per quarter of a year. Joins, leaves and rating changes come
- * from the division list on the 1st and 15th; transfers, visits and rating upgrades from the
+ * from the division list (saved nightly, compared per half month); transfers, visits and rating upgrades from the
  * Terminal log. Same right as the log: vatssa.terminal.view.
  */
 class VatssaTerminalStatsController extends Controller
@@ -40,9 +40,14 @@ class VatssaTerminalStatsController extends Controller
         $status = ['Suspended' => $blank, 'Back from suspension' => $blank, 'Made inactive' => $blank, 'Back from inactive' => $blank];
         $snapshots = VatssaRosterSnapshot::whereBetween('taken_at', [$start, $end])->orderBy('taken_at')->get();
         $periods = collect();
+        // Members at the end of each quarter: its latest snapshot, whatever the periods are (Sourcery, PR 74).
         foreach ($snapshots as $snapshot) {
+            $members['members'][$quarterOf($snapshot->taken_at)] = $snapshot->member_count;
+        }
+        $latest = VatssaRosterSnapshot::orderByDesc('taken_at')->orderByDesc('id')->first();
+        // Saved every night; compared per half month, plus a "so far" period to the latest of all (22 Dec).
+        foreach (VatssaRosterChanges::periodEnds($snapshots, $latest) as $snapshot) {
             $q = $quarterOf($snapshot->taken_at);
-            $members['members'][$q] = $snapshot->member_count;
             $before = $changes->previous($snapshot);
             if (! $before) {
                 continue;
@@ -71,7 +76,7 @@ class VatssaTerminalStatsController extends Controller
                     $members[$key][$q] += $count;
                 }
             }
-            $periods->push(['snapshot' => $snapshot, 'before' => $before] + $row);
+            $periods->push(['snapshot' => $snapshot, 'before' => $before, 'soFar' => VatssaRosterChanges::isSoFar($snapshot, $latest)] + $row);
         }
 
         // Rating upgrades the Terminal log recorded, by the rating reached.

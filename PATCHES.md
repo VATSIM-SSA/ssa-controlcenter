@@ -288,8 +288,13 @@ These holes are in upstream's code too. Worth offering upstream, privately first
   array, because a lone file skips the `files.*` rule.
 - `FileController::get`: `nosniff` always; only PDF, PNG and JPEG render inline,
   anything else downloads.
-- `container/entrypoint.sh`: at start, hands an existing storage volume to
-  www-data if the files folder is owned by anyone else.
+- `container/entrypoint.sh`: at start, runs `container/storage-owner.sh` (VATSSA file), which hands
+  `storage/framework` and `storage/logs` to www-data in full and the top three levels of storage, never
+  the deep uploads (22 Dec: a large volume must not stall a start). `deploy/deploy-cc.sh` runs the same
+  script before the first artisan command.
+- `container/migrate.sh`: artisan runs as www-data when the script is run as root.
+- `docs/configuration/system.md`, `docs/getting-started.md`: the `docker exec ... php artisan`
+  examples carry `--user www-data` (a root artisan run breaks the file cache).
 
 **Detector:** `tests/Feature/VatssaAttachmentStorageTest.php`.
 
@@ -433,7 +438,7 @@ The outcome email goes to the address the request came from, which is never stor
 (`VatssaTerminal::draftComment`, always starting `SSA | `) and may be reworded before it is
 copied; the log keeps the words added. The old sheet's presets (SSA-VT-001 to 016) are seeded
 for history only. Statistics: `vatssa:roster-snapshot` copies
-the nightly division list (`vatssa_vatsim_members`) on the 1st and 15th, no VATSIM call;
+the nightly division list (`vatssa_vatsim_members`) every night (compared per half month since 22 Dec; was the 1st and 15th), no VATSIM call;
 joins, leaves (destination from the existing leaver checks) and rating changes between
 snapshots, with rating changes missing from the log flagged unless to or from INA/SUS.
 Query user at `/query-user`: public `GET /v2/members/{cid}`, any staff member, cached
@@ -648,3 +653,12 @@ From the retired `ssa-controlcenter-custom` overlay, so nobody re-adds them.
 ---
 
 _[ControlCentre patch register] © 2026 Daniël Schoonraad_
+
+### `resources/views/user/show.blade.php` (22 Dec 2026)
+
+While the theory stage is on, the member page renders `vatssa/user/page.blade.php`: the training page's header
+(name, key facts, folded details, buttons) and one tabbed box. Five upstream sections moved, unchanged, into
+`resources/views/vatssa/user/sections/` (trainings, endorsements, mentoring, activity, connections) and are included
+from both layouts; the old layout is still served with the stage off. The scripts at the end of the file are untouched.
+**Detector:** `VatssaTheoryReviewTest::the_member_page_has_the_training_pages_header_and_tabs`.
+

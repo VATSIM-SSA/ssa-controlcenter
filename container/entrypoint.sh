@@ -20,13 +20,11 @@ if [ -z "$APP_KEY" ] && [ ! -f "$CONTROL_CENTER_ROOT/.env" ]; then
     php artisan key:generate
 fi
 
-# VATSSA: Apache runs as www-data and must own all of storage. A storage volume keeps
-# the ownership of the image that first created it, and any artisan command run as
-# root (docker exec defaults to root) creates root-owned cache folders that www-data
-# cannot write into. Checking one folder missed the cache, so check the whole tree.
-STORAGE_DIR="$CONTROL_CENTER_ROOT/storage"
-if [ -d "$STORAGE_DIR" ] && [ -n "$(find "$STORAGE_DIR" ! -user www-data -print -quit)" ]; then
-    chown -R www-data:www-data "$STORAGE_DIR" || echo "WARNING: could not hand storage to www-data; cache, sessions and uploads will fail"
-fi
+# VATSSA: Apache runs as www-data and must own storage. A storage volume keeps the ownership
+# of the image that first created it, and any artisan command run as root (docker exec
+# defaults to root) creates root-owned cache folders that www-data cannot write into.
+# storage-owner.sh checks the cache, sessions and logs fully and the rest only near the top,
+# so a large uploads folder never delays the start.
+sh "$CONTROL_CENTER_ROOT/container/storage-owner.sh" "$CONTROL_CENTER_ROOT/storage" www-data
 
 exec docker-php-entrypoint "$@"

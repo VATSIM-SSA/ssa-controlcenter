@@ -94,7 +94,8 @@ class VatssaServiceProvider extends ServiceProvider
         $this->registerDiscordSyncListeners();
 
         // Query user: any staff member, meaning anyone holding a CC role (11 Dec 2026).
-        Gate::define('vatssaQueryUser', fn (User $user) => $user->roleAssignments->isNotEmpty());
+        // Any staff role, but not a mentor alone (Daniël, 22 Dec).
+        Gate::define('vatssaQueryUser', fn (User $user) => $user->roleAssignments->contains(fn ($a) => $a->role !== 'mentor'));
 
         if (! $this->app->routesAreCached()) {
             Route::middleware(['web', 'auth', 'activity', 'suspended'])
@@ -138,8 +139,10 @@ class VatssaServiceProvider extends ServiceProvider
                 ->when(fn () => ! Carbon::parse(VatssaDiscordState::get('vatsim_pull_at', '2000-01-01'))->isToday());
             $schedule->command('vatssa:vatsim-pull --lookups')->everyMinute()->withoutOverlapping(15)->runInBackground();
             $schedule->command('vatssa:discord-daily')->dailyAt('06:00');
-            // Terminal statistics: the division list on the 1st and 15th, after the morning pull.
-            $schedule->command('vatssa:roster-snapshot')->twiceMonthly(1, 15, '06:15');
+            // Terminal statistics: the division list every night, after the morning pull (Daniël, 22 Dec; was the 1st and 15th).
+            $schedule->command('vatssa:roster-snapshot')->dailyAt('06:15')->withoutOverlapping();
+            // The Discord bot going quiet: email and webhook to tech, once each way (22 Dec).
+            $schedule->command('vatssa:bot-watch')->everyMinute()->withoutOverlapping(5);
         });
 
         Event::listen(CommandStarting::class, fn (CommandStarting $event) => VatssaVatsimFacts::atcJob((string) $event->command, true));

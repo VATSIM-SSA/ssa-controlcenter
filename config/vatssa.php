@@ -34,6 +34,10 @@ return [
     // only once the email texts are approved.
     'theory_automation' => filter_var(env('VATSSA_THEORY_AUTOMATION', false), FILTER_VALIDATE_BOOL),
 
+    // The Discord bot going quiet (vatssa:bot-watch): an email to tech, and a Discord webhook when set (22 Dec).
+    'tech_alert_email' => env('VATSSA_TECH_ALERT_EMAIL', 'tech@vatssa.com'),
+    'tech_alert_webhook' => env('VATSSA_TECH_ALERT_WEBHOOK'),
+
     // Reply-To when the training's area has no contact email.
     'reply_to_default' => env('VATSSA_REPLY_TO', 'atc.training@vatssa.com'),
 

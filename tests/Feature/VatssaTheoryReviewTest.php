@@ -18,6 +18,8 @@ use App\Models\TrainingExamination;
 use App\Models\TrainingInterest;
 use App\Models\User;
 use App\Models\VatssaEmailLog;
+use App\Models\VatssaGroup;
+use App\Models\VatssaGroupMember;
 use App\Models\VatssaNoShow;
 use App\Models\VatssaQueueDateChange;
 use App\Models\VatssaRequest;
@@ -1442,6 +1444,44 @@ class VatssaTheoryReviewTest extends TestCase
     }
 
     #[Test]
+    public function the_theory_exams_page_names_each_quiz_by_its_own_id_and_hides_archived_courses(): void
+    {
+        // Two courses, so a renumbered list would put the second course's quiz name on the wrong row (17 Dec).
+        Http::fake(['moodle.test/*' => function (HttpRequest $request) {
+            return match ($request['wsfunction']) {
+                'core_course_get_courses' => Http::response([
+                    ['id' => 1, 'fullname' => 'Site'], ['id' => 10, 'fullname' => 'S2 Training'],
+                    ['id' => 11, 'fullname' => 'S3 Training'], ['id' => 12, 'fullname' => '[ARCHIVED] S2 Theory Exam'],
+                ]),
+                'mod_quiz_get_quizzes_by_courses' => Http::response(['quizzes' => [
+                    ['id' => 5, 'course' => 11, 'coursemodule' => 50, 'name' => 'Approach Quiz'],
+                    ['id' => 100, 'course' => 10, 'coursemodule' => 404, 'name' => 'S2 Theory Exam'],
+                    ['id' => 7, 'course' => 12, 'coursemodule' => 70, 'name' => 'Old S2 Exam'],
+                ]]),
+                default => Http::response([]),
+            };
+        }]);
+
+        $html = $this->actingAs($this->staff('admin'))->get(route('vatssa.admin.theory-exams'))->assertOk()->getContent();
+        $row = substr($html, strpos($html, '<tbody>'), strpos($html, '</tbody>') - strpos($html, '<tbody>'));
+        $this->assertStringContainsString('S2 Theory Exam', $row, 'Quiz 100 shows its own name in the table.');
+        $this->assertStringNotContainsString('Approach Quiz', $row);
+        $this->assertStringContainsString('S3 Training (id 11)', $html);
+        $this->assertStringNotContainsString('[ARCHIVED] S2 Theory Exam (id 12)', $html, 'Archived courses are not offered.');
+        $this->assertStringNotContainsString('id="vtLower12"', $html);
+    }
+
+    #[Test]
+    public function with_the_stage_on_the_statuses_are_named_by_their_stage(): void
+    {
+        $this->assertSame('Theory stage', TrainingStatus::IN_QUEUE->label());
+        $this->assertSame('Waiting for a mentor', TrainingStatus::PRE_TRAINING->label());
+        config(['vatssa.theory_stage' => false]);
+        $this->assertSame('In queue', TrainingStatus::IN_QUEUE->label());
+        $this->assertSame('Pre-training', TrainingStatus::PRE_TRAINING->label());
+    }
+
+    #[Test]
     public function the_admin_pages_show_the_approved_texts_and_the_preview_rule(): void
     {
         $admin = $this->staff('admin');
@@ -1505,8 +1545,77 @@ class VatssaTheoryReviewTest extends TestCase
         [$active] = $this->active();
 
         $this->actingAs($active->user)->get(route('vatssa.stats.pipeline'))->assertForbidden();
-        $this->actingAs($this->staff('atc-training-manager'))->get(route('vatssa.stats.pipeline'))->assertOk()
+        $this->actingAs($this->staff('atc-training-manager'))->get(route('vatssa.stats.pipeline'))->assertRedirect(route('vatssa.stats.theory'));
+        $this->get(route('vatssa.stats.theory'))->assertOk()
             ->assertSee('Theory stage')->assertSee('Waiting for a mentor')->assertSee('Priority list')->assertSee('Where we need you');
+    }
+
+    #[Test]
+    public function the_member_page_has_the_training_pages_header_and_tabs(): void
+    {
+        [$training] = $this->active();
+        $this->actingAs($this->staff('admin'))->get(route('user.show', $training->user_id))->assertOk()
+            ->assertSee('id="vtMemberTabs"', false)->assertSee('data-vt-tab="Trainings"', false)->assertSee('data-vt-tab="Theory"', false)
+            ->assertSee('Last signed in to CC')->assertSee('fa-tower-broadcast', false)->assertSee('id="vtRatingHours"', false)->assertSee('data-vt-tab="Terminal log"', false)
+            ->assertSee('data-vt-tab="Groups"', false)->assertSee('data-vt-tab="Feedback"', false)->assertSee('data-vt-addrole', false)->assertDontSee('data-vt-tab="Activity"', false)->assertSee($training->user->email);
+        // Add to a group: offered for the groups the viewer manages and the member is not in yet.
+        $group = VatssaGroup::create(['name' => 'Event team', 'created_by' => 1]);
+        $this->get(route('user.show', $training->user_id))->assertSee('id="vtAddToGroup"', false)
+            ->assertSee(route('vatssa.groups.members.add', $group), false);
+        VatssaGroupMember::create(['group_id' => $group->id, 'user_id' => $training->user_id, 'added_by' => 1]);
+        $this->get(route('user.show', $training->user_id))->assertDontSee('id="vtAddToGroup"', false)->assertSee('Event team');
+        config(['vatssa.theory_stage' => false]);
+        $this->get(route('user.show', $training->user_id))->assertOk()->assertDontSee('id="vtMemberTabs"', false);
+    }
+
+    #[Test]
+    public function student_and_mentor_see_how_to_reach_each_other(): void
+    {
+        [$training, $mentor] = $this->active();
+        DB::table('vatssa_discord_members')->insert(['discord_id' => '111', 'user_id' => $mentor->id, 'name' => 'mentor_on_discord', 'in_server' => true, 'last_seen_at' => now()]);
+
+        $this->actingAs($training->user)->get(route('training.show', $training->id))->assertOk()
+            ->assertSee('How to contact your mentor')->assertSee($mentor->email)->assertSee('mentor_on_discord')
+            ->assertSee('Your mentor sees the same details about you.');
+        $this->actingAs($mentor)->get(route('training.show', $training->id))->assertOk()
+            ->assertSee('How to contact your student')->assertSee($training->user->email);
+
+        $waiting = $this->waiting();
+        $this->actingAs($waiting->user)->get(route('training.show', $waiting->id))->assertOk()->assertDontSee('How to contact');
+    }
+
+    #[Test]
+    public function update_now_asks_every_source_once_a_minute(): void
+    {
+        [$training] = $this->active();
+        $admin = $this->staff('admin');
+        Http::fake();
+
+        $this->actingAs($training->user)->post(route('vatssa.user.refresh', $training->user_id))->assertForbidden();
+        $this->actingAs($admin)->from(route('user.show', $training->user_id))->post(route('vatssa.user.refresh', $training->user_id))
+            ->assertRedirect(route('user.show', $training->user_id))->assertSessionHas('success');
+        $this->assertTrue((bool) DB::table('vatssa_vatsim_members')->where('cid', $training->user_id)->value('needs_lookup'), 'VATSIM looks the member up again.');
+        $this->assertTrue(DB::table('vatssa_discord_queue')->where('user_id', $training->user_id)->exists(), 'The bot syncs their roles.');
+        $this->post(route('vatssa.user.refresh', $training->user_id))->assertSessionHasErrors();
+    }
+
+    #[Test]
+    public function the_report_counts_long_waits_and_has_no_closure_tables(): void
+    {
+        $this->waiting(100);
+        $this->waiting(70);
+        $this->waiting(10);
+        $paused = $this->waiting(5);
+        VatssaTrainingMeta::whereKey($paused->id)->update(['paused_until' => now()->addWeek()]);
+        DB::table('trainings')->where('id', $paused->id)->update(['paused_at' => now()]);
+
+        $page = $this->actingAs($this->staff('atc-training-manager'))->get(route('vatssa.stats.theory'))->assertOk();
+        $all = collect($page->viewData('rows'))->firstWhere('pipeline', 'All');
+        $this->assertSame(2, $all['over_2_months']);
+        $this->assertSame(1, $all['over_3_months']);
+        $this->assertSame(1, $page->viewData('pipeline')['total']['paused']);
+        $page->assertSee('Pass on first try')->assertSee('Average days to pass')->assertSee('CPT pass on first try')
+            ->assertDontSee('Closures in the period')->assertDontSee('Quarter report')->assertDontSee('Every open training today');
     }
 
     #[Test]
@@ -1521,7 +1630,7 @@ class VatssaTheoryReviewTest extends TestCase
         $this->actingAs($pc)->get(route('vatssa.requests.index'))->assertForbidden();
         $this->actingAs($pc)->get('/trainings')->assertOk()->assertDontSee('id="vtSpecialCount"', false);
         $this->actingAs($this->staff('atc-training-manager'))->get(route('vatssa.requests.index'))->assertOk()
-            ->assertSee('Special requests')->assertSee('Check their availability')->assertSee('Handle');
+            ->assertSee('Special tasks')->assertSee('Check their availability')->assertSee('Handle');
         $this->actingAs($this->staff('admin'))->get(route('vatssa.requests.index'))->assertOk();
 
         // Handling: a coordinator still handles the routine requests, never a special one.
@@ -1849,6 +1958,47 @@ class VatssaTheoryReviewTest extends TestCase
     }
 
     // No-shows (6 Dec) -------------------------------------------------------------------------------
+
+    #[Test]
+    public function a_no_show_cannot_be_added_on_the_waiting_list(): void
+    {
+        $training = $this->training(TrainingStatus::PRE_TRAINING);
+        VatssaTrainingMeta::for($training)->forceFill(['theory_state' => VatssaTrainingMeta::PASSED, 'queue_date' => now()->subWeek()])->save();
+        $coordinator = $this->staff('pipeline-coordinator');
+
+        $this->actingAs($coordinator)->get(route('training.show', $training->id))->assertOk()->assertDontSee('id="vtNoShowAdd"', false);
+        $this->post(route('vatssa.training.no-show', $training->id), ['session_on' => now()->toDateString()])
+            ->assertSessionHasErrors();
+        $this->assertSame(0, VatssaNoShow::countFor($training->id));
+    }
+
+    #[Test]
+    public function every_training_page_has_a_tasks_tab_with_closed_tasks_too(): void
+    {
+        [$training] = $this->active();
+        VatssaRequest::create(['training_id' => $training->id, 'user_id' => $training->user_id, 'type' => 'other', 'message' => 'Closed one', 'created_by' => 0,
+            'status' => VatssaRequest::DONE, 'closed_at' => now()]);
+        VatssaRequest::create(['training_id' => $training->id, 'user_id' => $training->user_id, 'type' => 'other', 'message' => 'Still open', 'created_by' => 0]);
+
+        $this->actingAs($this->staff('admin'))->get(route('training.show', $training->id))->assertOk()
+            ->assertSee('data-vt-tab="Tasks"', false)->assertSee('Closed one')->assertSee('Still open');
+    }
+
+    #[Test]
+    public function the_waiting_list_on_open_requests_is_one_list_by_queue_date(): void
+    {
+        // S2 is created first, so creation order and pipeline order both say S2: only the queue date puts S3 first.
+        $s2 = $this->training(TrainingStatus::PRE_TRAINING);
+        $this->travel(1)->minutes();
+        $s3 = $this->training(TrainingStatus::PRE_TRAINING, $this->s3);
+        VatssaTrainingMeta::for($s3)->forceFill(['theory_state' => VatssaTrainingMeta::PASSED, 'queue_date' => now()->subDays(60)])->save();
+        VatssaTrainingMeta::for($s2)->forceFill(['theory_state' => VatssaTrainingMeta::PASSED, 'queue_date' => now()->subDays(10)])->save();
+
+        $html = $this->actingAs($this->staff('admin'))->get(route('requests'))->assertOk()->getContent();
+        $section = substr($html, strpos($html, 'Waiting for a mentor'));
+        $this->assertLessThan(strpos($section, $s2->user->name), strpos($section, $s3->user->name),
+            'S3 waited longer, so it comes before S2 although S2 is the lower pipeline.');
+    }
 
     #[Test]
     public function coordinators_record_no_shows_as_a_plain_count_and_the_student_is_emailed_each_time(): void

@@ -68,7 +68,7 @@
         </div>
     </div>
     <div class="links">
-        @can('vatssaSpecialRequests')<a href="{{ route('vatssa.requests.index') }}" class="btn btn-sm btn-outline-success"><i class="fas fa-star"></i> Special requests <span class="badge vt-special-badge ms-1" id="vtSpecialCount">{{ $special->count() }}</span></a>
+        @can('vatssaSpecialRequests')<a href="{{ route('vatssa.requests.index') }}" class="btn btn-sm btn-outline-success"><i class="fas fa-star"></i> Special tasks <span class="badge vt-special-badge ms-1" id="vtSpecialCount">{{ $special->count() }}</span></a>
             @foreach($special as $sr)<span class="vt-sp d-none" data-group="{{ VatssaPipelines::of($sr->training) }}"></span>@endforeach @endcan
         @can('vatssaTheoryList')<a href="{{ route('vatssa.theory.list') }}" class="btn btn-sm btn-outline-primary"><i class="fas fa-graduation-cap"></i> Theory stage</a>@endcan
         @if(Auth::user()->hasPermission('training.statistics.view'))<a href="{{ route('vatssa.stats.pipeline') }}" class="btn btn-sm btn-outline-primary"><i class="fas fa-diagram-next"></i> Pipeline overview</a>@endif
@@ -145,14 +145,15 @@
 @endif
 
 @if($waiting->isNotEmpty())
-<x-vatssa.card class="vt-open-section" :collapsible="true" title="Waiting for a mentor" icon="fa-hourglass-half" :count="$waiting->count()" note="Queue-date order: theory passed, or applied if later">
+<x-vatssa.card class="vt-open-section" :collapsible="true" title="Waiting for a mentor" icon="fa-hourglass-half" :count="$waiting->count()" note="Longest wait first: theory passed, or applied if later">
         <div class="table-responsive"><table class="table table-hover vt-table mb-0">
             <thead class="table-light"><tr><th>Pipeline</th><th>Student</th><th>Type</th><th>Waiting since</th><th></th><th>Area</th><th></th></tr></thead>
             <tbody>
-            @foreach($waiting->groupBy('vatssa_group')->sortBy(fn ($set, $g) => array_search($g, VatssaPipelines::ALL, true)) as $group => $set)
-                {{-- The place counts every area of the pipeline, as on the training page (2 Dec), even for a coordinator who sees only some. --}}
-                @php $places = VatssaPipelines::waitingList($group)->pluck('id')->flip(); @endphp
-                @foreach($set->sortBy(fn ($t) => $places[$t->id] ?? PHP_INT_MAX)->values() as $t)
+            {{-- One list in queue-date order, longest wait first, across pipelines (Daniël, 22 Dec); a pipeline tab keeps the same order.
+                 The place counts every area of the pipeline, as on the training page (2 Dec), even for a coordinator who sees only some. --}}
+            @php $placesBy = $waiting->pluck('vatssa_group')->unique()->mapWithKeys(fn ($g) => [$g => VatssaPipelines::waitingList($g)->pluck('id')->flip()]); @endphp
+            @foreach($waiting->sortBy(fn ($t) => VatssaPipelines::queueKey($t, $metas[$t->id]))->values() as $t)
+                @php $places = $placesBy[$t->vatssa_group]; @endphp
                     @php $meta = $metas[$t->id]; $since = VatssaPipelines::since($t, $meta); $days = (int) $since->diffInDays(now(), true); @endphp
                     <tr {!! $rowAttrs($t) !!}>
                         <td class="vt-muted text-nowrap"><span class="vt-pill muted me-1" title="Place in the list">#{{ isset($places[$t->id]) ? $places[$t->id] + 1 : '–' }}</span>{{ $t->vatssa_group }}</td>
@@ -164,7 +165,6 @@
                         <td>{{ $t->area?->name }}</td>
                         <td class="text-end text-nowrap">@can('vatssaQueueDate', $t)<a href="{{ route('training.show', $t->id) }}?vt=vtMove" class="btn btn-sm btn-outline-secondary me-1" title="Change this student's place in the list"><i class="fas fa-up-down"></i> Move</a>@endcan{!! $open($t) !!}</td>
                     </tr>
-                @endforeach
             @endforeach
             </tbody>
         </table></div>

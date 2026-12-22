@@ -7,7 +7,7 @@
     <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
         <h6 class="m-0 fw-bold text-white">Terminal log</h6>
         @can('vatssa.terminal.log')
-            <a href="{{ route('vatssa.terminal.create') }}" class="btn btn-light btn-sm"><i class="fas fa-plus"></i> Log a profile opened</a>
+            <a href="{{ route('vatssa.terminal.create') }}" class="btn btn-light btn-sm"><i class="fas fa-plus"></i> Log a terminal profile opened</a>
         @endcan
     </div>
     <div class="card-body border-bottom">

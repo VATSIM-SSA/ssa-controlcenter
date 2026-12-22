@@ -28,11 +28,24 @@ class VatssaNoShows
         $this->theory->log($training, sprintf('No-show recorded%s: %s on this training.%s', $sessionOn ? ' for the session of ' . $sessionOn->toEuropeanDate() : '',
             VatssaNoShow::words($count), $note ? ' ' . $note : ''), $by);
 
-        // The student hears about every no-show (Daniël, 6 Dec), with what the policy says.
-        $this->mail->send($training, 'no_show_recorded', [
-            'session' => $sessionOn ? $sessionOn->toEuropeanDate() : 'a recent date (reported ' . now()->toEuropeanDate() . ')',
-            'no_shows' => VatssaNoShow::words($count),
-        ]);
+        // The student hears about every no-show (Daniël, 6 Dec), with what the policy says. Only once the no-show is
+        // saved: a failed send never undoes it, and a rollback never leaves an email behind (Sourcery, PR 75).
+        $details = ['session' => $sessionOn ? $sessionOn->toEuropeanDate() : 'a recent date (reported ' . now()->toEuropeanDate() . ')',
+            'no_shows' => VatssaNoShow::words($count)];
+        // Queued after commit: with a queue worker the job is stored with the no-show, so a stopped process or a failed
+        // send is retried and ends in failed_jobs instead of vanishing (Sourcery, PR 76). On the sync queue a failed
+        // send is reported, never turned into an error page for a no-show that is already saved.
+        $trainingId = $training->id;
+        dispatch(function () use ($trainingId, $details) {
+            try {
+                app(VatssaTrainingMail::class)->send(Training::findOrFail($trainingId), 'no_show_recorded', $details);
+            } catch (\Throwable $e) {
+                if (config('queue.default') !== 'sync') {
+                    throw $e;
+                }
+                report($e);
+            }
+        })->afterCommit();
 
         return $noShow;
     }

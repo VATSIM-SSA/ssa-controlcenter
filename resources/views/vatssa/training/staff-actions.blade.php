@@ -130,9 +130,10 @@
     }
 
     // No-shows (Daniël, 6 Dec): staff who manage the training add and remove them.
+    // Only in training (Daniël, 22 Dec): no sessions are booked before a mentor. A wrong one can still be removed.
     if ($vt->can->update && $saOpen) {
         $saNoShows = $vt->noShows->whereNull('removed_at')->count();
-        $saMenu['No-shows'][] = ['Add no-show', 'fa-user-xmark', '#vtNoShowAdd', null, \App\Models\VatssaNoShow::words($saNoShows) . ' so far'];
+        if (\App\Services\VatssaPipelines::inTraining($training)) { $saMenu['No-shows'][] = ['Add no-show', 'fa-user-xmark', '#vtNoShowAdd', null, \App\Models\VatssaNoShow::words($saNoShows) . ' so far']; }
         if ($saNoShows > 0) { $saMenu['No-shows'][] = ['Remove a no-show', 'fa-rotate-left', '#vtNoShows', null, null]; }
     }
 

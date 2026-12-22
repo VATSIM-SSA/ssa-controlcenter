@@ -10,7 +10,10 @@
 @include('vatssa.theory._style')
 @php
     $courseNames = collect($courses)->mapWithKeys(fn ($c) => [$c['id'] => $c['name']]);
-    $quizNames = collect($courses)->flatMap(fn ($c) => collect($c['quizzes'])->mapWithKeys(fn ($q) => [$q['id'] => $q['name']]));
+    // Keyed by quiz id: flatMap would renumber the keys and put names on the wrong rows.
+    $quizNames = collect($courses)->pluck('quizzes')->collapse()->mapWithKeys(fn ($q) => [$q['id'] => $q['name']]);
+    // Archived courses are never an exam's course (Daniël, 17 Dec); they stay in $courseNames for old links.
+    $pickable = collect($courses)->reject(fn ($c) => stripos($c['name'], 'archived') !== false)->values();
     $linked = $exams->pluck('rating_id')->all();
 @endphp
 
@@ -83,7 +86,7 @@
             <label class="form-label fw-semibold" for="vtExamCourse">Course</label>
             <select class="form-select" id="vtExamCourse" name="moodle_course_id" required>
                 <option value="">Choose a course</option>
-                @foreach($courses as $course)<option value="{{ $course['id'] }}">{{ $course['name'] }}</option>@endforeach
+                @foreach($pickable as $course)<option value="{{ $course['id'] }}">{{ $course['name'] }} (id {{ $course['id'] }})</option>@endforeach
             </select>
         </div>
         <div class="mb-3">
@@ -94,8 +97,8 @@
         <div class="mb-3">
             <label class="form-label fw-semibold">Also enrol in</label>
             <div class="border rounded p-2" style="max-height: 9rem; overflow-y: auto">
-                @foreach($courses as $course)
-                    <div class="form-check"><input class="form-check-input vt-lower" type="checkbox" value="{{ $course['id'] }}" id="vtLower{{ $course['id'] }}"><label class="form-check-label small" for="vtLower{{ $course['id'] }}">{{ $course['name'] }}</label></div>
+                @foreach($pickable as $course)
+                    <div class="form-check"><input class="form-check-input vt-lower" type="checkbox" value="{{ $course['id'] }}" id="vtLower{{ $course['id'] }}"><label class="form-check-label small" for="vtLower{{ $course['id'] }}">{{ $course['name'] }} <span class="vt-muted">(id {{ $course['id'] }})</span></label></div>
                 @endforeach
             </div>
             <input type="hidden" name="lower_course_ids" id="vtExamLower">
@@ -134,7 +137,7 @@
         quiz.innerHTML = '<option value="">' + (c ? 'Choose the exam quiz' : 'Choose the course first') + '</option>';
         (c ? c.quizzes : []).forEach(function (q) {
             var o = document.createElement('option');
-            o.value = q.id; o.textContent = q.name; o.dataset.cmid = q.cmid;
+            o.value = q.id; o.textContent = q.name + ' (quiz id ' + q.id + ', cmid ' + q.cmid + ')'; o.dataset.cmid = q.cmid;
             if (String(q.id) === String(selected)) { o.selected = true; }
             quiz.appendChild(o);
         });

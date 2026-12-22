@@ -17,7 +17,7 @@ class VatssaTheoryListController extends Controller
 {
     public function index(): View
     {
-        abort_unless(auth()->user()->hasPermission('training.theory.manage'), 403);
+        abort_unless(auth()->user()->can('vatssaTheoryList'), 403);
 
         $trainings = Training::whereIn('status', array_map(fn ($s) => $s->value, VatssaPipelines::WAITING))
             ->with(['user', 'area', 'ratings'])->orderBy('created_at')->get();

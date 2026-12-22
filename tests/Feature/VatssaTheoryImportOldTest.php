@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Console\Commands\VatssaTheoryImportOld;
 use App\Helpers\TrainingStatus;
 use App\Models\Area;
 use App\Models\Rating;
@@ -11,8 +12,11 @@ use App\Models\VatssaArchivedExamResult;
 use App\Models\VatssaTheoryExam;
 use App\Models\VatssaTheoryResult;
 use App\Models\VatssaTrainingMeta;
+use App\Services\VatssaTheoryStage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -48,7 +52,11 @@ class VatssaTheoryImportOldTest extends TestCase
         parent::tearDown();
     }
 
-    /** A Moodle results export: BOM, Grade/20, a double space in the date, the "Overall average" line. */
+    /**
+     * A Moodle results export: BOM, Grade/20, a double space in the date, the "Overall average" line.
+     *
+     * @param  list<array{0: int, 1: string, 2: string, 3: string}>  $rows  [CID, Status, Completed, Grade]
+     */
     private function writeCsv(array $rows): void
     {
         $lines = ["\xEF\xBB\xBFLast name,First name,Username,Status,Started,Completed,Duration,Grade/20,Q. 1 /1"];
@@ -170,5 +178,71 @@ class VatssaTheoryImportOldTest extends TestCase
         $this->assertStringContainsString('Old exams', $html);
         $this->assertStringContainsString('[ARCHIVED] S2 Theory Exam', $html);
         $this->assertStringContainsString('17/20', $html);
+    }
+
+    #[Test]
+    public function attempts_in_the_same_minute_stay_apart_and_commas_in_dates_are_read(): void
+    {
+        $this->writeCsv([
+            [1000001, 'Finished', '9 August 2022  12:02 PM', '12'],
+            [1000001, 'Finished', '9 August 2022  12:02 PM', '17'],
+            [1000002, 'Finished', '10 August 2022, 1:15 PM', '18'],
+        ]);
+
+        Artisan::call('vatssa:theory-import-old', ['file' => $this->csv, '--rating' => 'S2', '--dry-run' => true]);
+        $this->assertMatchesRegularExpression('/Would be new rows\s*\|\s*3\s*\|/', Artisan::output(), 'A dry run counts the new rows.');
+        $this->assertSame(0, VatssaArchivedExamResult::count());
+        $this->artisan('vatssa:theory-import-old', ['file' => $this->csv, '--rating' => 'S2'])->assertSuccessful();
+        $this->artisan('vatssa:theory-import-old', ['file' => $this->csv, '--rating' => 'S2'])->assertSuccessful();
+
+        $this->assertSame([12.0, 17.0], VatssaArchivedExamResult::where('user_id', 1000001)->orderBy('grade')->pluck('grade')->all(),
+            'The later attempt in the same minute no longer overwrites the first.');
+        $this->assertTrue(VatssaArchivedExamResult::where('user_id', 1000002)->value('passed'), 'A comma in the date is read.');
+        $this->assertSame(3, VatssaArchivedExamResult::count());
+    }
+
+    #[Test]
+    public function deleting_a_member_deletes_their_old_exams(): void
+    {
+        VatssaArchivedExamResult::factory()->passed()->create(['user_id' => 1000009, 'rating_id' => $this->rating->id]);
+        VatssaTheoryStage::forgetMember(1000009, true);
+        $this->assertSame(0, VatssaArchivedExamResult::where('user_id', 1000009)->count());
+    }
+
+    #[Test]
+    public function the_import_and_the_backfill_never_run_together(): void
+    {
+        $this->writeCsv([[1000001, 'Finished', '9 August 2022  12:02 PM', '16']]);
+        $lock = Cache::lock(VatssaTheoryImportOld::LOCK, 60);
+        $this->assertTrue($lock->get());
+
+        $this->artisan('vatssa:theory-import-old', ['file' => $this->csv, '--rating' => 'S2'])->assertFailed();
+        $this->artisan('vatssa:theory-backfill --skip-moodle')->assertFailed();
+        $this->assertSame(0, VatssaArchivedExamResult::count());
+
+        $lock->release();
+        $this->artisan('vatssa:theory-import-old', ['file' => $this->csv, '--rating' => 'S2'])->assertSuccessful();
+    }
+
+    #[Test]
+    public function a_later_export_in_another_order_or_with_fewer_rows_overwrites_nothing(): void
+    {
+        $this->writeCsv([[1000001, 'Finished', '9 August 2022  12:02 PM', '12'], [1000001, 'Finished', '9 August 2022  12:02 PM', '17']]);
+        $this->artisan('vatssa:theory-import-old', ['file' => $this->csv, '--rating' => 'S2'])->assertSuccessful();
+
+        $this->writeCsv([[1000001, 'Finished', '9 August 2022  12:02 PM', '17']]);
+        $this->artisan('vatssa:theory-import-old', ['file' => $this->csv, '--rating' => 'S2'])->assertSuccessful();
+        $this->writeCsv([[1000001, 'Finished', '9 August 2022  12:02 PM', '17'], [1000001, 'Finished', '9 August 2022  12:02 PM', '12']]);
+        $this->artisan('vatssa:theory-import-old', ['file' => $this->csv, '--rating' => 'S2'])->assertSuccessful();
+
+        $this->assertSame([12.0, 17.0], VatssaArchivedExamResult::where('user_id', 1000001)->orderBy('grade')->pluck('grade')->all());
+    }
+
+    #[Test]
+    public function grades_that_round_alike_stay_two_attempts(): void
+    {
+        $this->writeCsv([[1000001, 'Finished', '9 August 2022  12:02 PM', '16.004'], [1000001, 'Finished', '9 August 2022  12:02 PM', '16.001']]);
+        $this->artisan('vatssa:theory-import-old', ['file' => $this->csv, '--rating' => 'S2'])->assertSuccessful();
+        $this->assertSame(2, VatssaArchivedExamResult::where('user_id', 1000001)->count());
     }
 }

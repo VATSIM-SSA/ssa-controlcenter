@@ -14,7 +14,7 @@
 
 @section('content')
 {{-- VATSSA (16 Dec): built like Reports, Pipeline overview. Joins, leaves and rating changes from the division list
-     on the 1st and 15th; transfers, visits and upgrades from the Terminal log. --}}
+     (saved nightly, compared per half month); transfers, visits and upgrades from the Terminal log. --}}
 @include('vatssa.theory._style')
 <style>
     .vt-flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; margin-bottom: 1.25rem; }
@@ -42,7 +42,7 @@
     $upgradesNow = collect($upgrades)->sum(fn ($v) => $v[$q]);
 @endphp
 
-<p class="vt-muted mb-3">Q{{ $q }} {{ $year }} at a glance. Members, joins and leaves come from the division list on the 1st and 15th; transfers, visits and upgrades from the Terminal log.</p>
+<p class="vt-muted mb-3">Q{{ $q }} {{ $year }} at a glance. Members, joins and leaves come from the division list, saved every night and compared per half month; transfers, visits and upgrades from the Terminal log.</p>
 
 <div class="vt-flow">
     <div class="st"><div class="lbl">Division members</div><div class="num">{{ $latest?->member_count ?? '-' }}</div><div class="sub">{{ $latest ? 'On the list, ' . $latest->taken_at->toEuropeanDate() : 'No division list yet' }}</div></div>
@@ -124,16 +124,16 @@
     </div>
 </div>
 
-<x-vatssa.card title="Division list, 1st and 15th" icon="fa-calendar-days" :count="$periods->count()" collapsible>
+<x-vatssa.card title="Division list, per half month" icon="fa-calendar-days" :count="$periods->count()" collapsible>
     @if($periods->isEmpty())
-        <p class="vt-muted m-3">No two snapshots in {{ $year }} to compare yet. The list is saved on the 1st and 15th after the morning pull.</p>
+        <p class="vt-muted m-3">No two snapshots in {{ $year }} to compare yet. The list is saved every night after the morning pull.</p>
     @else
         <div class="table-responsive"><table class="table vt-table mb-0">
             <thead class="table-light"><tr><th>Period</th><th class="text-end">Members</th><th class="text-end">Joined</th><th class="text-end">Left</th><th class="text-end">Rating changes</th><th class="text-end">Suspended / inactive</th><th class="text-end">Not in the log</th></tr></thead>
             <tbody>
             @foreach($periods as $period)
                 <tr>
-                    <td><a href="{{ route('vatssa.terminal.stats.period', $period['snapshot']) }}">{{ $period['before']->taken_at->toEuropeanDate() }} to {{ $period['snapshot']->taken_at->toEuropeanDate() }}</a></td>
+                    <td><a href="{{ route('vatssa.terminal.stats.period', $period['snapshot']) }}">{{ $period['before']->taken_at->toEuropeanDate() }} to {{ $period['snapshot']->taken_at->toEuropeanDate() }}</a>@if($period['soFar']) <span class="vt-pill muted ms-1">so far</span>@endif</td>
                     <td class="text-end">{{ $period['snapshot']->member_count }}</td>
                     <td class="text-end">{{ $period['joined'] ?: '-' }}</td>
                     <td class="text-end">{{ $period['left'] ?: '-' }}</td>

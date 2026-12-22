@@ -28,11 +28,17 @@ enum TrainingStatus: int
             self::CLOSED_BY_STAFF => 'Closed by staff',
             self::COMPLETED => 'Completed',
             // VATSSA: In queue is the theory stage. Guarded for code that runs without the app booted (unit tests).
-            self::IN_QUEUE => function_exists('app') && app()->bound('config') && VatssaTheoryStage::on() ? 'Theory stage' : 'In queue',
-            self::PRE_TRAINING => 'Pre-training',
+            // Pre-training is the waiting list for a mentor (Daniël, 17 Dec: the label says the stage).
+            self::IN_QUEUE => self::stageOn() ? 'Theory stage' : 'In queue',
+            self::PRE_TRAINING => self::stageOn() ? 'Waiting for a mentor' : 'Pre-training',
             self::ACTIVE_TRAINING => 'Active training',
             self::AWAITING_EXAM => 'Awaiting exam',
         };
+    }
+
+    private static function stageOn(): bool
+    {
+        return function_exists('app') && app()->bound('config') && VatssaTheoryStage::on();
     }
 
     public function color(): string

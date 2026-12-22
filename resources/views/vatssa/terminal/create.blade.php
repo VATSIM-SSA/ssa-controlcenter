@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Log a profile opened')
+@section('title', 'Log a terminal profile opened')
 
 @use('App\Services\VatssaTerminal')
 @php

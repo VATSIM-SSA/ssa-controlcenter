@@ -17,14 +17,14 @@
 @endphp
 <div class="card shadow mb-4" id="vtRequestsCard">
     <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
-        <h6 class="m-0 fw-bold text-white"><i class="fas fa-hand me-1"></i> Requests</h6>
+        <h6 class="m-0 fw-bold text-white"><i class="fas fa-list-check me-1"></i> Tasks <span class="small fw-normal">(open and closed)</span></h6>
     </div>
     @if(Auth::user()->is($training->user) && \App\Models\VatssaRequest::showsMentorAsks($training))
         <div class="card-body border-bottom small py-2"><i class="fas fa-circle-info me-1"></i>{{ \App\Models\VatssaRequest::MENTOR_ASKS }}</div>
     @endif
     <div class="card-body {{ $rcRows->isEmpty() ? '' : 'p-0' }}">
         @if($rcRows->isEmpty())
-            <p class="mb-0 vt-muted">No requests yet.</p>
+            <p class="mb-0 vt-muted">No tasks yet.</p>
         @else
             <ul class="list-group list-group-flush">
                 @foreach($rcRows as $r)

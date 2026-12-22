@@ -5,7 +5,7 @@
                 @forelse($emails as $mail)
                     <div class="vt-mail"><i class="fas fa-envelope"></i><div class="flex-grow-1"><details><summary><strong>{{ $mail->subject }}</strong> <span class="when">{{ $mail->sent_at->toEuropeanDateTime() }}</span></summary><div class="body">{{ $mail->body }}</div></details></div></div>
                 @empty
-                    <p class="vt-muted mb-0">None yet.</p>
+                    <p class="vt-muted mb-0">No automated outgoing emails logged yet.</p>
                 @endforelse
             </div>
         </div>

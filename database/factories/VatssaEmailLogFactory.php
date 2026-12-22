@@ -2,8 +2,8 @@
 
 namespace Database\Factories;
 
-use App\Models\VatssaEmailLog;
 use App\Models\User;
+use App\Models\VatssaEmailLog;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**

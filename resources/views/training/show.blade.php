@@ -62,6 +62,7 @@
     $vtViewer = $vtNew && ! $vt->barShown;
 @endphp
 
+@if($vtNew) @include('vatssa.training.contact-card') @endif {{-- VATSSA (22 Dec): how student and mentor reach each other --}}
 @if($vtNew) {{-- VATSSA (4 Dec): one wide box with a tab per section; the sections below move into it (script at the end) --}}
 <div class="card shadow mb-4 vt-tabbox" id="vtTabBox" data-training="{{ $training->id }}">
     <div class="vt-tabnav" role="tablist"></div>
@@ -683,8 +684,10 @@
         @if($vtOwn)<div data-vt-tab="Emails" data-vt-order="6" data-vt-badge="{{ $vtJourney['emails']->count() ?: '' }}">@include('vatssa.training.my-emails', ['emails' => $vtJourney['emails']])</div>@endif {{-- VATSSA: emails sent to the student --}}
 
         @if(\App\Services\VatssaTheoryStage::on()) {{-- VATSSA: this training's mentor requests instead of upstream tasks --}}
-            @if($vtViewer)
-                <div data-vt-tab="Requests" data-vt-order="4" data-vt-badge="{{ $vt->openRequests->count() ?: '' }}">
+            {{-- A Tasks tab for everyone, staff included: every request on the training, open and closed (Daniël, 22 Dec).
+                 Staff still act on the open ones under Action needed. --}}
+            @if($vtNew)
+                <div data-vt-tab="Tasks" data-vt-order="4" data-vt-badge="{{ $vt->openRequests->count() ?: '' }}">
                     @include('vatssa.training.requests-card')
                 </div>
             @else

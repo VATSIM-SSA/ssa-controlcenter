@@ -8,11 +8,12 @@ use App\Models\VatssaTerminalAction;
 use App\Models\VatssaTerminalQuery;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
- * VATSSA: the division list on the 1st and 15th, and what changed between two of them.
+ * VATSSA: the division list, saved every night, and what changed between two of them (periods: half months).
  *
  * A snapshot is read from the nightly division pull (vatssa_vatsim_members), so it costs no
  * VATSIM call. Where a leaver went comes from the same table: CC already checks each member
@@ -26,9 +27,42 @@ class VatssaRosterChanges
 
     public function take(): VatssaRosterSnapshot
     {
+        // One snapshot at a time, so two runs for one pull cannot both insert (Sourcery, PR 75).
+        $lock = Cache::lock('vatssa-roster-snapshot', 600);
+        if (! $lock->get()) {
+            throw new RuntimeException('Another snapshot is being taken.');
+        }
+        try {
+            // The pull time and the list are read in one transaction, and the pull writes both in one, so the
+            // snapshot never pairs one pull's time with another pull's list (Sourcery, PR 75).
+            $running = VatssaDiscordState::get('vatsim_pull_running');
+            if ($running && Carbon::parse($running)->gt(now()->subHours(2))) {
+                throw new RuntimeException('The division pull is still running, so no snapshot was taken.');
+            }
+
+            return DB::transaction(function () {
+                // MySQL's default already reads one version per transaction; PostgreSQL needs asking (Sourcery, PR 76).
+                if (DB::getDriverName() === 'pgsql') {
+                    DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+                }
+
+                return $this->takeNow();
+            });
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function takeNow(): VatssaRosterSnapshot
+    {
         $pulledAt = VatssaDiscordState::get('vatsim_pull_at');
-        if (! $pulledAt || Carbon::parse($pulledAt)->lt(now()->subHours(26))) {
-            throw new RuntimeException('The nightly division pull is not from the last day, so no snapshot was taken.');
+        // Today's pull only: a snapshot of yesterday's list would be dated today (Sourcery, PR 74).
+        if (! $pulledAt || ! Carbon::parse($pulledAt)->isToday()) {
+            throw new RuntimeException('Today\'s division pull has not finished, so no snapshot was taken.');
+        }
+        // One snapshot per pull: a second run or a retry keeps the first (Sourcery, PR 74).
+        if ($existing = VatssaRosterSnapshot::where('pulled_at', Carbon::parse($pulledAt))->first()) {
+            return $existing;
         }
 
         $members = DB::table('vatssa_vatsim_members')->where('in_org', true)->whereNotNull('rating')->get(['cid', 'rating']);
@@ -36,21 +70,63 @@ class VatssaRosterChanges
             throw new RuntimeException('The division list is empty, so no snapshot was taken.');
         }
 
-        return DB::transaction(function () use ($members, $pulledAt) {
-            $snapshot = VatssaRosterSnapshot::create(['taken_at' => now(), 'pulled_at' => Carbon::parse($pulledAt), 'member_count' => $members->count()]);
-            foreach ($members->chunk(500) as $chunk) {
-                DB::table('vatssa_roster_snapshot_members')->insert($chunk->map(fn ($m) => [
-                    'snapshot_id' => $snapshot->id, 'cid' => (int) $m->cid, 'rating' => (int) $m->rating,
-                ])->values()->all());
-            }
+        $snapshot = VatssaRosterSnapshot::create(['taken_at' => now(), 'pulled_at' => Carbon::parse($pulledAt), 'member_count' => $members->count()]);
+        foreach ($members->chunk(500) as $chunk) {
+            DB::table('vatssa_roster_snapshot_members')->insert($chunk->map(fn ($m) => [
+                'snapshot_id' => $snapshot->id, 'cid' => (int) $m->cid, 'rating' => (int) $m->rating,
+            ])->values()->all());
+        }
 
-            return $snapshot;
-        });
+        return $snapshot;
     }
 
+    /**
+     * What a snapshot is compared with. The list is saved every night (22 Dec), but periods stay half-monthly:
+     * the first snapshot from the 1st or the 15th closes a period and compares with the first of the half before;
+     * any later snapshot in the same half compares with that half's first, so the latest one shows "so far".
+     */
     public function previous(VatssaRosterSnapshot $snapshot): ?VatssaRosterSnapshot
     {
-        return VatssaRosterSnapshot::where('taken_at', '<', $snapshot->taken_at)->orderByDesc('taken_at')->first();
+        $halfStart = self::halfStart($snapshot->taken_at);
+        $firstOfHalf = VatssaRosterSnapshot::where('taken_at', '>=', $halfStart)->where('taken_at', '<=', $snapshot->taken_at)
+            ->orderBy('taken_at')->orderBy('id')->first();
+        if ($firstOfHalf && $firstOfHalf->id !== $snapshot->id) {
+            return $firstOfHalf;
+        }
+        $prevStart = $halfStart->day === 15 ? $halfStart->copy()->startOfMonth() : $halfStart->copy()->subMonthNoOverflow()->setDay(15);
+
+        return VatssaRosterSnapshot::where('taken_at', '>=', $prevStart)->where('taken_at', '<', $halfStart)->orderBy('taken_at')->orderBy('id')->first()
+            ?? VatssaRosterSnapshot::where('taken_at', '<', $snapshot->taken_at)->orderByDesc('taken_at')->first();
+    }
+
+    /** The start of the half month a moment falls in: the 1st or the 15th, at midnight. */
+    public static function halfStart(Carbon $at): Carbon
+    {
+        return $at->day >= 15 ? $at->copy()->setDay(15)->startOfDay() : $at->copy()->startOfMonth();
+    }
+
+    /**
+     * The snapshots that end a period, from a list in time order: the first of each half month, plus the latest
+     * snapshot of all when it falls inside a half month (the "so far" period). A past year never gets one.
+     *
+     * @param  Collection<int, VatssaRosterSnapshot>  $snapshots
+     * @return Collection<int, VatssaRosterSnapshot>
+     */
+    public static function periodEnds(Collection $snapshots, ?VatssaRosterSnapshot $latest = null): Collection
+    {
+        $ends = $snapshots->groupBy(fn (VatssaRosterSnapshot $s) => self::halfStart($s->taken_at)->toDateString())->map->first()->values();
+        if ($latest && $snapshots->contains('id', $latest->id) && ! $ends->contains('id', $latest->id)) {
+            $ends->push($latest);
+        }
+
+        return $ends;
+    }
+
+    /** Whether a snapshot is the latest of all and closes no half month: its period runs "so far". */
+    public static function isSoFar(VatssaRosterSnapshot $snapshot, ?VatssaRosterSnapshot $latest): bool
+    {
+        return $latest !== null && $snapshot->id === $latest->id
+            && VatssaRosterSnapshot::where('taken_at', '>=', self::halfStart($snapshot->taken_at))->where('taken_at', '<', $snapshot->taken_at)->exists();
     }
 
     /**

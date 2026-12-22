@@ -2,8 +2,8 @@
 
 namespace Database\Factories;
 
-use App\Models\VatssaTrainingMeta;
 use App\Models\Training;
+use App\Models\VatssaTrainingMeta;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**

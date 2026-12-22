@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Helpers\TrainingStatus;
+use App\Helpers\VatsimRating;
 use App\Jobs\VatssaTheoryJob;
 use App\Models\Rating;
 use App\Models\Training;
@@ -113,7 +114,7 @@ class VatssaTrainingFormGuard
                 return back()->withInput()->withErrors(['ratings' => 'Choose at least one rating. Nothing was changed.']);
             }
             if ($before !== $after && ! ($user->hasPermission('training.ratings.change') && VatssaPipelines::isWaiting($training))) {
-                abort(403, 'Ratings can only be changed in In queue or Pre-training, by the ATC Training Manager or an admin.');
+                abort(403, 'Ratings can only be changed in the Theory stage or while waiting for a mentor, by the ATC Training Manager or an admin.');
             }
         }
 
@@ -137,7 +138,7 @@ class VatssaTrainingFormGuard
                 // Hours, for trainings staff create (a student's own application is checked by upstream).
                 // training.override may create it anyway, with a reason that goes on the timeline.
                 if ($name === 'training.store' && ! $request->filled('training_level') && $areaId
-                    && $type === VatssaTrainingRules::STANDARD && $ratings->contains(fn ($r) => $r->vatsim_rating?->isGreaterThan(\App\Helpers\VatsimRating::S1))
+                    && $type === VatssaTrainingRules::STANDARD && $ratings->contains(fn ($r) => $r->vatsim_rating?->isGreaterThan(VatsimRating::S1))
                     && ($hours = VatssaTrainingRules::hoursProblem($subject, $ratings, $areaId)) !== null) {
                     $reason = trim((string) $request->input('hoursOverrideReason'));
                     if (! ($request->boolean('hoursOverride') && $user->hasPermission('training.override') && mb_strlen($reason) >= 3)) {

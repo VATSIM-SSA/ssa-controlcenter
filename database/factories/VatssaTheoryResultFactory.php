@@ -2,9 +2,9 @@
 
 namespace Database\Factories;
 
-use App\Models\VatssaTheoryResult;
 use App\Models\Rating;
 use App\Models\User;
+use App\Models\VatssaTheoryResult;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**

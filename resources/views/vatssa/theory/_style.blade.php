@@ -119,6 +119,12 @@
     .vt-tabnav button:hover { color: #fff; }
     .vt-tabnav button.active { background: var(--bs-body-bg); color: var(--bs-emphasis-color); }
     .vt-tabnav button i { font-style: normal; font-size: .72rem; font-weight: 700; background: #e0a800; color: #000; border-radius: 999px; padding: 0 .45rem; }
+    /* Phones: the tabs as a three-column grid of equal buttons, every one in sight (22 Dec, member and training pages). */
+    @media (max-width: 768px) {
+        .vt-tabnav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; padding: .6rem; }
+        .vt-tabnav button { justify-content: center; padding: .45rem .3rem; border-radius: .45rem; font-size: .82rem; background: rgba(255,255,255,.12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .vt-tabnav button.active { background: var(--bs-body-bg); }
+    }
     .vt-tabbody > [data-vt-tab] > .card { box-shadow: none !important; border: 0; margin-bottom: 0 !important; border-radius: 0; }
     .vt-tabbody .card-header { background: transparent !important; border-bottom: 1px solid var(--bs-border-color); justify-content: flex-start !important; gap: .5rem; }
     .vt-tabbody .card-header .dropdown-menu { z-index: 1060; }
