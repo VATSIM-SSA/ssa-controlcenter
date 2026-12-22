@@ -84,7 +84,7 @@ class VatssaVatsimFacts
             }
         }
 
-        DB::transaction(function () use ($rows, $onList, $owner, $now) {
+        DB::transaction(function () use ($rows, $onList, $owner, $now, $items) {
             foreach ($rows->chunk(500) as $chunk) {
                 DB::table(self::TABLE)->upsert($chunk->values()->all(), ['cid'], ['rating', 'division', 'in_org', 'source', 'needs_lookup', 'fetched_at', 'checked_at']);
             }
