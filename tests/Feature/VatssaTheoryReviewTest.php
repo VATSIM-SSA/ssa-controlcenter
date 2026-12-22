@@ -1543,8 +1543,28 @@ class VatssaTheoryReviewTest extends TestCase
         [$active] = $this->active();
 
         $this->actingAs($active->user)->get(route('vatssa.stats.pipeline'))->assertForbidden();
-        $this->actingAs($this->staff('atc-training-manager'))->get(route('vatssa.stats.pipeline'))->assertOk()
+        $this->actingAs($this->staff('atc-training-manager'))->get(route('vatssa.stats.pipeline'))->assertRedirect(route('vatssa.stats.theory'));
+        $this->get(route('vatssa.stats.theory'))->assertOk()
             ->assertSee('Theory stage')->assertSee('Waiting for a mentor')->assertSee('Priority list')->assertSee('Where we need you');
+    }
+
+    #[Test]
+    public function the_report_counts_long_waits_and_has_no_closure_tables(): void
+    {
+        $this->waiting(100);
+        $this->waiting(70);
+        $this->waiting(10);
+        $paused = $this->waiting(5);
+        VatssaTrainingMeta::whereKey($paused->id)->update(['paused_until' => now()->addWeek()]);
+        DB::table('trainings')->where('id', $paused->id)->update(['paused_at' => now()]);
+
+        $page = $this->actingAs($this->staff('atc-training-manager'))->get(route('vatssa.stats.theory'))->assertOk();
+        $all = collect($page->viewData('rows'))->firstWhere('pipeline', 'All');
+        $this->assertSame(2, $all['over_2_months']);
+        $this->assertSame(1, $all['over_3_months']);
+        $this->assertSame(1, $page->viewData('pipeline')['total']['paused']);
+        $page->assertSee('Pass on first try')->assertSee('Average days to pass')->assertSee('CPT pass on first try')
+            ->assertDontSee('Closures in the period')->assertDontSee('Quarter report')->assertDontSee('Every open training today');
     }
 
     #[Test]

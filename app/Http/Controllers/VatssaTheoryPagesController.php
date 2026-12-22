@@ -86,10 +86,21 @@ class VatssaTheoryPagesController extends Controller
     /**
      * Reports → Pipeline overview (3 Dec): where every open training stands today, per pipeline, all areas.
      */
-    public function pipeline(): View
+    public function pipeline(): RedirectResponse
     {
         abort_unless(Auth::user()->hasPermission('training.statistics.view'), 403);
 
+        // One page since 22 Dec: the pipeline overview on top, the theory report under it.
+        return redirect()->route('vatssa.stats.theory');
+    }
+
+    /**
+     * Where every open training stands today, per pipeline, all areas (3 Dec; on the report page since 22 Dec).
+     *
+     * @return array{rows: array<string, array<string, int|null>>, total: array<string, int|null>, overdue: int}
+     */
+    private function pipelineData(): array
+    {
         $open = Training::where('status', '>=', TrainingStatus::IN_QUEUE->value)->with(['ratings', 'mentors'])->get();
         $metas = VatssaTrainingMeta::peekMany($open);
         $soloUsers = Endorsement::where('type', 'SOLO')->where('revoked', false)->where('expired', false)
@@ -98,13 +109,15 @@ class VatssaTheoryPagesController extends Controller
             ->where('expired', InterestStatus::NOT_EXPIRED)->pluck('training_id')->flip();
         $tasks = VatssaRequest::open()->whereIn('training_id', $open->pluck('id'))->get()->groupBy('training_id');
 
-        $blank = ['theory' => 0, 'waiting' => 0, 'priority' => 0, 'training' => 0, 'mentoring' => 0, 'leave' => 0, 'checks' => 0,
+        $blank = ['theory' => 0, 'waiting' => 0, 'priority' => 0, 'training' => 0, 'mentoring' => 0, 'leave' => 0, 'paused' => 0, 'checks' => 0,
             'exam' => 0, 'solos' => 0, 'tasks' => 0, 'longest' => null];
         $rows = array_fill_keys(VatssaPipelines::ALL, $blank);
         foreach ($open as $t) {
             $m = $metas[$t->id];
             $row = &$rows[VatssaPipelines::of($t)];
             $row['tasks'] += $tasks->get($t->id)?->count() ?? 0;
+            // Paused, on leave, wherever they are (22 Dec: its own column).
+            $row['paused'] += $m->isPaused($t) ? 1 : 0;
             if (VatssaPipelines::isWaiting($t) && ! $m->theoryDone()) {
                 $row['theory']++;
             } elseif (VatssaPipelines::isPriority($t, $m)) {
@@ -132,7 +145,7 @@ class VatssaTheoryPagesController extends Controller
         }
         $overdue = VatssaRequest::open()->where('created_at', '<', now()->subWeek())->count();
 
-        return view('vatssa.training.pipeline', compact('rows', 'total', 'overdue'));
+        return ['rows' => $rows, 'total' => $total, 'overdue' => $overdue];
     }
 
     public function stats(Request $request): View
@@ -153,18 +166,8 @@ class VatssaTheoryPagesController extends Controller
         }
         $rows[] = $this->row('All', $data['trainings'], $data);
 
-        $closures = DB::table('trainings')->where('status', '<', 0)->where('status', '!=', TrainingStatus::COMPLETED->value)
-            ->whereBetween('closed_at', [$from, $to])
-            ->select('status', DB::raw("COALESCE(closed_reason, '') as reason"), DB::raw('COUNT(*) as n'))
-            ->groupBy('status', 'reason')->orderByDesc('n')->limit(30)->get();
-
-        $overrides = VatssaTrainingMeta::whereIn('theory_state', [VatssaTrainingMeta::OVERRIDDEN, VatssaTrainingMeta::NOT_REQUIRED])
-            ->whereBetween('theory_state_at', [$from, $to])->whereNotNull('theory_state_by')
-            ->select('theory_state_by', 'theory_state', DB::raw('COUNT(*) as n'))->groupBy('theory_state_by', 'theory_state')->get();
-
-        $quarter = $this->quarter($request);
-
-        return view('vatssa.training.stats', compact('rows', 'closures', 'overrides', 'from', 'to', 'quarter'));
+        // Closures, overrides and the quarter report left the page on 22 Dec.
+        return view('vatssa.training.stats', ['rows' => $rows, 'from' => $from, 'to' => $to, 'pipeline' => $this->pipelineData()]);
     }
 
     /**
@@ -258,33 +261,13 @@ class VatssaTheoryPagesController extends Controller
             'longest_wait' => $waits->isEmpty() ? null : round($waits->max(), 1),
             'average_wait_now' => $waits->isEmpty() ? null : round($waits->avg(), 1),
             'historical_wait' => $waited->isEmpty() ? null : round($waited->avg(), 1),
+            // Waiting now, longer than two and three months (Daniël, 22 Dec).
+            'over_2_months' => $waits->filter(fn ($d) => $d > 60)->count(),
+            'over_3_months' => $waits->filter(fn ($d) => $d > 90)->count(),
             'active' => $active->count(),
             'per_mentor' => $mentors ? round($active->count() / $mentors, 1) : null,
             'sessions_to_rating' => $sessions === null ? null : round($sessions, 1),
             'cpt_first_pass' => $firstExams->isEmpty() ? null : round(100 * $firstExams->where('result', 'PASSED')->count() / $firstExams->count()),
-        ];
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function quarter(Request $request): array
-    {
-        $year = (int) $request->input('year', now()->year);
-        $q = min(4, max(1, (int) $request->input('quarter', now()->quarter)));
-        $start = Carbon::create($year, ($q - 1) * 3 + 1, 1)->startOfDay();
-        $end = $start->copy()->addMonths(3)->subSecond();
-
-        return [
-            'year' => $year,
-            'quarter' => $q,
-            'sessions' => DB::table('training_reports')->whereBetween('report_date', [$start, $end])->count(),
-            'cpts' => DB::table('training_examinations')->whereBetween('examination_date', [$start, $end])->count(),
-            'cpt_passes' => DB::table('training_examinations')->whereBetween('examination_date', [$start, $end])->where('result', 'PASSED')->count(),
-            'solos' => DB::table('endorsements')->where('type', 'SOLO')->whereBetween('valid_from', [$start, $end])->count(),
-            'completed' => DB::table('trainings')->where('status', TrainingStatus::COMPLETED->value)->whereBetween('closed_at', [$start, $end])->count(),
-            'closed' => DB::table('trainings')->where('status', '<', TrainingStatus::COMPLETED->value)->whereBetween('closed_at', [$start, $end])->count(),
-            'theory_passes' => VatssaTheoryResult::where('passed', true)->where('source', 'moodle')->whereBetween('finished_at', [$start, $end])->count(),
         ];
     }
 }

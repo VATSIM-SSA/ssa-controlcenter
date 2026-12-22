@@ -147,8 +147,7 @@
                     <x-sidebar.item :href="route('reports.activities')" title="Training Activities" collapse />
                 @endcan
                 @can('training.statistics.view') {{-- VATSSA --}}
-                    <x-sidebar.item :href="route('vatssa.stats.pipeline')" title="Pipeline overview" collapse />
-                    <x-sidebar.item :href="route('vatssa.stats.theory')" title="Theory and waiting" collapse />
+                    <x-sidebar.item :href="route('vatssa.stats.theory')" title="Pipeline and theory" collapse />
                 @endcan
 
                 @can('viewMentors', \App\Models\ManagementReport::class)
