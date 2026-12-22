@@ -18,6 +18,8 @@ use App\Models\TrainingExamination;
 use App\Models\TrainingInterest;
 use App\Models\User;
 use App\Models\VatssaEmailLog;
+use App\Models\VatssaGroup;
+use App\Models\VatssaGroupMember;
 use App\Models\VatssaNoShow;
 use App\Models\VatssaQueueDateChange;
 use App\Models\VatssaRequest;
@@ -1543,8 +1545,77 @@ class VatssaTheoryReviewTest extends TestCase
         [$active] = $this->active();
 
         $this->actingAs($active->user)->get(route('vatssa.stats.pipeline'))->assertForbidden();
-        $this->actingAs($this->staff('atc-training-manager'))->get(route('vatssa.stats.pipeline'))->assertOk()
+        $this->actingAs($this->staff('atc-training-manager'))->get(route('vatssa.stats.pipeline'))->assertRedirect(route('vatssa.stats.theory'));
+        $this->get(route('vatssa.stats.theory'))->assertOk()
             ->assertSee('Theory stage')->assertSee('Waiting for a mentor')->assertSee('Priority list')->assertSee('Where we need you');
+    }
+
+    #[Test]
+    public function the_member_page_has_the_training_pages_header_and_tabs(): void
+    {
+        [$training] = $this->active();
+        $this->actingAs($this->staff('admin'))->get(route('user.show', $training->user_id))->assertOk()
+            ->assertSee('id="vtMemberTabs"', false)->assertSee('data-vt-tab="Trainings"', false)->assertSee('data-vt-tab="Theory"', false)
+            ->assertSee('Last signed in to CC')->assertSee('fa-tower-broadcast', false)->assertSee('id="vtRatingHours"', false)->assertSee('data-vt-tab="Terminal log"', false)
+            ->assertSee('data-vt-tab="Groups"', false)->assertSee('data-vt-tab="Feedback"', false)->assertSee('data-vt-addrole', false)->assertDontSee('data-vt-tab="Activity"', false)->assertSee($training->user->email);
+        // Add to a group: offered for the groups the viewer manages and the member is not in yet.
+        $group = VatssaGroup::create(['name' => 'Event team', 'created_by' => 1]);
+        $this->get(route('user.show', $training->user_id))->assertSee('id="vtAddToGroup"', false)
+            ->assertSee(route('vatssa.groups.members.add', $group), false);
+        VatssaGroupMember::create(['group_id' => $group->id, 'user_id' => $training->user_id, 'added_by' => 1]);
+        $this->get(route('user.show', $training->user_id))->assertDontSee('id="vtAddToGroup"', false)->assertSee('Event team');
+        config(['vatssa.theory_stage' => false]);
+        $this->get(route('user.show', $training->user_id))->assertOk()->assertDontSee('id="vtMemberTabs"', false);
+    }
+
+    #[Test]
+    public function student_and_mentor_see_how_to_reach_each_other(): void
+    {
+        [$training, $mentor] = $this->active();
+        DB::table('vatssa_discord_members')->insert(['discord_id' => '111', 'user_id' => $mentor->id, 'name' => 'mentor_on_discord', 'in_server' => true, 'last_seen_at' => now()]);
+
+        $this->actingAs($training->user)->get(route('training.show', $training->id))->assertOk()
+            ->assertSee('How to contact your mentor')->assertSee($mentor->email)->assertSee('mentor_on_discord')
+            ->assertSee('Your mentor sees the same details about you.');
+        $this->actingAs($mentor)->get(route('training.show', $training->id))->assertOk()
+            ->assertSee('How to contact your student')->assertSee($training->user->email);
+
+        $waiting = $this->waiting();
+        $this->actingAs($waiting->user)->get(route('training.show', $waiting->id))->assertOk()->assertDontSee('How to contact');
+    }
+
+    #[Test]
+    public function update_now_asks_every_source_once_a_minute(): void
+    {
+        [$training] = $this->active();
+        $admin = $this->staff('admin');
+        Http::fake();
+
+        $this->actingAs($training->user)->post(route('vatssa.user.refresh', $training->user_id))->assertForbidden();
+        $this->actingAs($admin)->from(route('user.show', $training->user_id))->post(route('vatssa.user.refresh', $training->user_id))
+            ->assertRedirect(route('user.show', $training->user_id))->assertSessionHas('success');
+        $this->assertTrue((bool) DB::table('vatssa_vatsim_members')->where('cid', $training->user_id)->value('needs_lookup'), 'VATSIM looks the member up again.');
+        $this->assertTrue(DB::table('vatssa_discord_queue')->where('user_id', $training->user_id)->exists(), 'The bot syncs their roles.');
+        $this->post(route('vatssa.user.refresh', $training->user_id))->assertSessionHasErrors();
+    }
+
+    #[Test]
+    public function the_report_counts_long_waits_and_has_no_closure_tables(): void
+    {
+        $this->waiting(100);
+        $this->waiting(70);
+        $this->waiting(10);
+        $paused = $this->waiting(5);
+        VatssaTrainingMeta::whereKey($paused->id)->update(['paused_until' => now()->addWeek()]);
+        DB::table('trainings')->where('id', $paused->id)->update(['paused_at' => now()]);
+
+        $page = $this->actingAs($this->staff('atc-training-manager'))->get(route('vatssa.stats.theory'))->assertOk();
+        $all = collect($page->viewData('rows'))->firstWhere('pipeline', 'All');
+        $this->assertSame(2, $all['over_2_months']);
+        $this->assertSame(1, $all['over_3_months']);
+        $this->assertSame(1, $page->viewData('pipeline')['total']['paused']);
+        $page->assertSee('Pass on first try')->assertSee('Average days to pass')->assertSee('CPT pass on first try')
+            ->assertDontSee('Closures in the period')->assertDontSee('Quarter report')->assertDontSee('Every open training today');
     }
 
     #[Test]
@@ -1559,7 +1630,7 @@ class VatssaTheoryReviewTest extends TestCase
         $this->actingAs($pc)->get(route('vatssa.requests.index'))->assertForbidden();
         $this->actingAs($pc)->get('/trainings')->assertOk()->assertDontSee('id="vtSpecialCount"', false);
         $this->actingAs($this->staff('atc-training-manager'))->get(route('vatssa.requests.index'))->assertOk()
-            ->assertSee('Special requests')->assertSee('Check their availability')->assertSee('Handle');
+            ->assertSee('Special tasks')->assertSee('Check their availability')->assertSee('Handle');
         $this->actingAs($this->staff('admin'))->get(route('vatssa.requests.index'))->assertOk();
 
         // Handling: a coordinator still handles the routine requests, never a special one.

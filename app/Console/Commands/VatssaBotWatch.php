@@ -28,7 +28,7 @@ class VatssaBotWatch extends Command
     {
         $seen = VatssaDiscordState::get('bot_seen_at');
         if (! $seen) {
-            return self::SUCCESS; // never heard from it yet: nothing to compare
+            return self::SUCCESS;
         }
         $seen = Carbon::parse($seen);
         $alerted = VatssaDiscordState::get('bot_offline_alerted_at');

@@ -653,3 +653,12 @@ From the retired `ssa-controlcenter-custom` overlay, so nobody re-adds them.
 ---
 
 _[ControlCentre patch register] © 2026 Daniël Schoonraad_
+
+### `resources/views/user/show.blade.php` (22 Dec 2026)
+
+While the theory stage is on, the member page renders `vatssa/user/page.blade.php`: the training page's header
+(name, key facts, folded details, buttons) and one tabbed box. Five upstream sections moved, unchanged, into
+`resources/views/vatssa/user/sections/` (trainings, endorsements, mentoring, activity, connections) and are included
+from both layouts; the old layout is still served with the stage off. The scripts at the end of the file are untouched.
+**Detector:** `VatssaTheoryReviewTest::the_member_page_has_the_training_pages_header_and_tabs`.
+

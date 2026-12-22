@@ -68,7 +68,7 @@
         </div>
     </div>
     <div class="links">
-        @can('vatssaSpecialRequests')<a href="{{ route('vatssa.requests.index') }}" class="btn btn-sm btn-outline-success"><i class="fas fa-star"></i> Special requests <span class="badge vt-special-badge ms-1" id="vtSpecialCount">{{ $special->count() }}</span></a>
+        @can('vatssaSpecialRequests')<a href="{{ route('vatssa.requests.index') }}" class="btn btn-sm btn-outline-success"><i class="fas fa-star"></i> Special tasks <span class="badge vt-special-badge ms-1" id="vtSpecialCount">{{ $special->count() }}</span></a>
             @foreach($special as $sr)<span class="vt-sp d-none" data-group="{{ VatssaPipelines::of($sr->training) }}"></span>@endforeach @endcan
         @can('vatssaTheoryList')<a href="{{ route('vatssa.theory.list') }}" class="btn btn-sm btn-outline-primary"><i class="fas fa-graduation-cap"></i> Theory stage</a>@endcan
         @if(Auth::user()->hasPermission('training.statistics.view'))<a href="{{ route('vatssa.stats.pipeline') }}" class="btn btn-sm btn-outline-primary"><i class="fas fa-diagram-next"></i> Pipeline overview</a>@endif

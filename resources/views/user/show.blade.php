@@ -7,6 +7,9 @@
 @endsection
 
 @section('content')
+@if(\App\Services\VatssaTheoryStage::on()) {{-- VATSSA (22 Dec): the member page in the training page's layout --}}
+    @include('vatssa.user.page')
+@else
 
 <div class="row">
     <div class="col-xl-3 col-md-4 col-sm-12 mb-12">
@@ -97,115 +100,13 @@
             @livewire('user-roles', ['user' => $user])
         @endcan
 
-        <div class="card shadow mb-4">
-            <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
-                <h6 class="m-0 fw-bold text-white">
-                    Mentoring
-                </h6>
-                <a href="{{ route('user.reports', $user->id) }}" class="btn btn-icon btn-light"><i class="fas fa-file"></i> See reports</a>
-            </div>
-            <div class="card-body {{ $user->teaches->count() == 0 ? '' : 'p-0' }}">
-
-                @if($user->teaches->count() == 0)
-                    <p class="mb-0">No registered students</p>
-                @else
-                    <div class="table-responsive">
-                        <table class="table table-sm table-leftpadded mb-0" width="100%" cellspacing="0">
-                            <thead class="table-light">
-                                <tr>
-                                    <th data-sortable="true" data-filter-control="select">Teaches</th>
-                                    <th data-sortable="true" data-filter-control="input">Expires</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach($user->teaches as $training)
-                                <tr>
-                                    <td><a href="{{ route('user.show', $training->user->id) }}">{{ $training->user->name }}</a></td>
-                                    <td>{{ Carbon\Carbon::parse($user->teaches->find($training->id)->pivot->expire_at)->toEuropeanDate() }}</td>
-                                </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                @endif
-
-            </div>
-        </div>
+        @include('vatssa.user.sections.mentoring') {{-- VATSSA --}}
     </div>
 
     <div class="col-xl-9 col-md-8 col-sm-12 mb-12">
         <div class="row">
             <div class="col-xl-8 col-lg-12 col-md-12">
-                <div class="card shadow mb-4">
-                    <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
-                        <h6 class="m-0 fw-bold text-white">
-                            Trainings
-                        </h6>
-                        @can('create', \App\Models\Training::class)
-                            <a href="{{ route('training.create.id', $user->id) }}" class="btn btn-icon btn-light"><i class="fas fa-plus"></i> Add new training</a>
-                        @endcan
-                    </div>
-                    <div class="card-body {{ $trainings->count() == 0 ? '' : 'p-0' }}">
-
-                        @if($trainings->count() == 0)
-                            <p class="mb-0">No registered trainings</p>
-                        @else
-                            <div class="table-responsive">
-                                <table class="table table-sm table-leftpadded mb-0" width="100%" cellspacing="0">
-                                    <thead class="table-light">
-                                        <tr>
-                                            <th>State</th>
-                                            <th>Level</th>
-                                            <th>Area</th>
-                                            <th>Type</th>
-                                            <th>Applied</th>
-                                            <th>Ended</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        @foreach($trainings as $training)
-                                        <tr>
-                                            <td>
-                                                <i class="{{ $training->status->icon() }} text-{{ $training->status->color() }}"></i>&ensp;<a href="/training/{{ $training->id }}">{{ $training->status->label() }}</a>{{ isset($training->paused_at) ? ' (PAUSED)' : '' }}
-                                            </td>
-                                            <td>
-                                                @if ( is_iterable($ratings = $training->ratings->toArray()) )
-                                                    @for( $i = 0; $i < sizeof($ratings); $i++ )
-                                                        @if ( $i == (sizeof($ratings) - 1) )
-                                                            {{ $ratings[$i]["name"] }}
-                                                        @else
-                                                            {{ $ratings[$i]["name"] . " + " }}
-                                                        @endif
-                                                    @endfor
-                                                @else
-                                                    {{ $ratings["name"] }}
-                                                @endif
-                                            </td>
-                                            <td>
-                                                {{ $training->area->name }}
-                                            </td>
-                                            <td>
-                                                <i class="{{ $types[$training->type]["icon"] }}"></i>&ensp;{{ $types[$training->type]["text"] }}
-                                            </td>
-                                            <td>
-                                                {{ $training->created_at->toEuropeanDate() }}
-                                            </td>
-                                            <td>
-                                                @if ($training->closed_at != null)
-                                                    {{ $training->closed_at->toEuropeanDate() }}
-                                                @else
-                                                    N/A
-                                                @endif
-                                            </td>
-                                        </tr>
-                                        @endforeach
-                                    </tbody>
-                                </table>
-                            </div>
-                        @endif
-
-                    </div>
-                </div>
+                @include('vatssa.user.sections.trainings') {{-- VATSSA --}}
             </div>
 
             <div class="col-xl-4 col-lg-12 col-md-12">
@@ -275,224 +176,23 @@
         @include('vatssa.user.theory-and-emails') {{-- VATSSA: the email log --}}
 
         <div class="col-xl-12 col-lg-12 col-md-12 p-0">
-            <div class="card shadow mb-4">
-                <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
-                    <h6 class="m-0 fw-bold text-white">
-                        Endorsements
-                    </h6>
-                    @can('create', \App\Models\Endorsement::class)
-                        <a href="{{ route('endorsements.create.id', $user->id) }}" class="btn btn-icon btn-light"><i class="fas fa-plus"></i> Add new endorsement</a>
-                    @endcan
-                </div>
-                <div class="card-body d-flex flex-wrap gap-3">
-
-                    @if($endorsements->count() == 0)
-                        <p class="mb-0">No registered endorsements</p>
-                    @endif
-
-                    @foreach($endorsements as $endorsement)
-                        <div class="card bg-light mb-3 endorsement-card" data-endorsement-id="{{ $endorsement['id'] }}">
-                            <div class="card-header fw-bold">
-
-                                @if($endorsement->revoked)
-                                    <i class="fas fa-circle-xmark text-danger" data-bs-toggle="tooltip" data-bs-placement="top" title="Revoked"></i>
-                                @elseif($endorsement->expired)
-                                    <i class="fas fa-circle-minus text-danger" data-bs-toggle="tooltip" data-bs-placement="top" title="Expired"></i>
-                                @else
-                                    <i class="fas fa-circle-check text-success" data-bs-toggle="tooltip" data-bs-placement="top" title="Active"></i>
-                                @endif
-
-                                {{ ucfirst(strtolower($endorsement->type)) }} Endorsement
-
-                                @can('delete', [\App\Models\Endorsement::class, $endorsement])
-                                    <a href="{{ route('endorsements.delete', $endorsement->id) }}" class="text-muted float-end hover-red" data-bs-toggle="tooltip" data-bs-placement="top" title="Revoke" onclick="return confirm('Are you sure you want to revoke this endorsement?')"><i class="fas fa-trash"></i></a>
-                                @endcan
-
-                                @if($endorsement->type == 'SOLO' && isset($endorsement->valid_to))
-                                    @can('shorten', [\App\Models\Endorsement::class, $endorsement])
-                                        <span class="flatpickr">
-                                            <input type="text" style="width: 1px; height: 1px; visibility: hidden;" data-endorsement-id="{{ $endorsement['id'] }}" data-date="{{ $endorsement->valid_to->format('Y-m-d') }}" data-input>
-                                            <a role="button" class="input-button text-muted float-end hover-red text-decoration-none" data-bs-toggle="tooltip" data-bs-placement="top" title="Shorten expire date" data-toggle>
-                                                <i class="fas fa-calendar-minus"></i>&nbsp;
-                                            </a>
-                                        </span>
-                                    @endcan
-                                @endif
-                            </div>
-                            <div class="card-body">
-                                <table class="table-card">
-                                    @if($endorsement->type == "FACILITY")
-                                        <tr class="spacing">
-                                            <th>Position</th>
-                                            <td>{{ $endorsement->ratings->first()->endorsement_type }} {{ $endorsement->ratings->first()->name }}</td>
-                                        </tr>
-                                        <tr>
-                                            <th>Issued</th>
-                                            <td>{{ $endorsement->valid_from->toEuropeanDate() }}</td>
-                                        </tr>
-                                        <tr class="spacing">
-                                            <th>Expire</th>
-                                            <td>{{ isset($endorsement->valid_to) ? $endorsement->valid_to->toEuropeanDateTime() : 'Never' }}</td>
-                                        </tr>
-                                        <tr>
-                                            <th>Issued by</th>
-                                            <td>{{ $endorsement->issuedBy?->name ?? 'System' }}</td>
-                                        </tr>
-                                        @if($endorsement->revoked)
-                                            <tr>
-                                                <th>Revoked by</th>
-                                                <td>{{ $endorsement->revokedBy?->name ?? 'System' }}</td>
-                                            </tr>
-                                        @endif
-                                    @elseif($endorsement->type == 'SOLO')
-                                        <tr class="spacing">
-                                            <th>Rating</th>
-                                            <td>{{ implode(', ', $endorsement->positions->pluck('callsign')->toArray()) }}</td>
-                                        </tr>
-                                        <tr>
-                                            <th>Issued</th>
-                                            <td>{{ $endorsement->valid_from->toEuropeanDate() }}</td>
-                                        </tr>
-                                        <tr class="spacing">
-                                            <th>Expire</th>
-                                            <td>{{ isset($endorsement->valid_to) ? $endorsement->valid_to->toEuropeanDateTime() : 'Never' }}</td>
-                                        </tr>
-                                        <tr>
-                                            <th>Issued by</th>
-                                            <td>{{ $endorsement->issuedBy?->name ?? 'System' }}</td>
-                                        </tr>
-                                        @if($endorsement->revoked)
-                                            <tr>
-                                                <th>Revoked by</th>
-                                                <td>{{ $endorsement->revokedBy?->name ?? 'System' }}</td>
-                                            </tr>
-                                        @endif
-                                    @elseif($endorsement->type == "VISITING")
-                                        <tr>
-                                            <th>Rating</th>
-                                            <td>{{ $endorsement->ratings->first()->name }}</td>
-                                        </tr>
-                                        <tr>
-                                            <th>Areas</th>
-                                            <td>{{ implode(', ', $endorsement->areas->pluck('name')->toArray()) }}</td>
-                                        </tr>
-                                        <tr>
-                                            <th>Issued</th>
-                                            <td>{{ $endorsement->valid_from->toEuropeanDate() }}</td>
-                                        </tr>
-                                        <tr class="spacing">
-                                            <th>Expire</th>
-                                            <td>{{ isset($endorsement->valid_to) ? $endorsement->valid_to->toEuropeanDateTime() : 'Never' }}</td>
-                                        </tr>
-                                        <tr>
-                                            <th>Issued by</th>
-                                            <td>{{ $endorsement->issuedBy?->name ?? 'System' }}</td>
-                                        </tr>
-                                        @if($endorsement->revoked)
-                                            <tr>
-                                                <th>Revoked by</th>
-                                                <td>{{ $endorsement->revokedBy?->name ?? 'System' }}</td>
-                                            </tr>
-                                        @endif
-                                    @elseif($endorsement->type == "EXAMINER")
-                                        <tr>
-                                            <th>Examining</th>
-                                            <td>{{ $endorsement->ratings->first()->name }}</td>
-                                        </tr>
-                                        <tr class="spacing">
-                                            <th>Areas</th>
-                                            <td>{{ implode(', ', $endorsement->areas->pluck('name')->toArray()) }}</td>
-                                        </tr>
-                                        <tr>
-                                            <th>Issued</th>
-                                            <td>{{ $endorsement->valid_from->toEuropeanDate() }}</td>
-                                        </tr>
-                                        <tr class="spacing">
-                                            <th>Expire</th>
-                                            <td>{{ isset($endorsement->valid_to) ? $endorsement->valid_to->toEuropeanDateTime() : 'Never' }}</td>
-                                        </tr>
-                                        <tr>
-                                            <th>Issued by</th>
-                                            <td>{{ $endorsement->issuedBy?->name ?? 'System' }}</td>
-                                        </tr>
-                                        @if($endorsement->revoked)
-                                            <tr>
-                                                <th>Revoked by</th>
-                                                <td>{{ $endorsement->revokedBy?->name ?? 'System' }}</td>
-                                            </tr>
-                                        @endif
-                                    @endif
-                                </table>
-                            </div>
-                        </div>
-                    @endforeach
-                </div>
-            </div>
+            @include('vatssa.user.sections.endorsements') {{-- VATSSA --}}
         </div>
 
         <div class="row">
             <div class="col-xl-8 col-lg-12 col-md-12">
-                <div class="card shadow mb-4">
-                    <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
-                        <h6 class="m-0 fw-bold text-white">
-                            Activity
-                        </h6>
-                    </div>
-                    <div class="card-body">
-                        <div class="ratio ratio-21x9">
-                            <canvas id="activityChart"></canvas>
-                        </div>
-                    </div>
-                </div>
+                @include('vatssa.user.sections.activity') {{-- VATSSA --}}
             </div>
 
             <div class="col-xl-4 col-lg-12 col-md-12">
-                <div class="card shadow mb-4">
-                    <div class="card-header bg-primary py-3 d-flex flex-row align-items-center justify-content-between">
-                        <h6 class="m-0 fw-bold text-white">
-                            Recent Connections
-                        </h6>
-                    </div>
-                    <div class="card-body {{ $recentAtcSessions->count() == 0 ? '' : 'p-0' }}">
-
-                        @if($recentAtcSessions->count() == 0)
-                            <p class="mb-0">No recent ATC sessions</p>
-                        @else
-                            <div class="table-responsive">
-                                <table class="table table-sm table-leftpadded mb-0" width="100%" cellspacing="0">
-                                    <thead class="table-light">
-                                        <tr>
-                                            <th data-sortable="true">Callsign</th>
-                                            <th data-sortable="true">Date</th>
-                                            <th data-sortable="true">Time</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        @foreach($recentAtcSessions as $session)
-                                        <tr>
-                                            <td>{{ $session['callsign'] }}</td>
-                                            <td>{{ isset($session['start']) ? Carbon\Carbon::parse($session['start'])->toEuropeanDateTime() : '—' }}</td>
-                                            <td>{{ $session['duration'] ?? '—' }}</td>
-                                        </tr>
-                                        @endforeach
-                                        <tr>
-                                            <td colspan="3" class="text-center">
-                                                <a href="https://stats.vatsim.net/stats/{{ $user->id }}" target="_blank" rel="noopener noreferrer">View additional sessions</a>
-                                            </td>
-                                        </tr>
-                                    </tbody>
-                                </table>
-                            </div>
-                        @endif
-
-                    </div>
-                </div>
+                @include('vatssa.user.sections.connections') {{-- VATSSA --}}
             </div>
         </div>
     </div>
 
 </div>
 
+@endif {{-- VATSSA --}}
 @endsection
 
 @section('js')

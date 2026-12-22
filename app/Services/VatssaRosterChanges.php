@@ -35,7 +35,19 @@ class VatssaRosterChanges
         try {
             // The pull time and the list are read in one transaction, and the pull writes both in one, so the
             // snapshot never pairs one pull's time with another pull's list (Sourcery, PR 75).
-            return DB::transaction(fn () => $this->takeNow());
+            $running = VatssaDiscordState::get('vatsim_pull_running');
+            if ($running && Carbon::parse($running)->gt(now()->subHours(2))) {
+                throw new RuntimeException('The division pull is still running, so no snapshot was taken.');
+            }
+
+            return DB::transaction(function () {
+                // MySQL's default already reads one version per transaction; PostgreSQL needs asking (Sourcery, PR 76).
+                if (DB::getDriverName() === 'pgsql') {
+                    DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+                }
+
+                return $this->takeNow();
+            });
         } finally {
             $lock->release();
         }

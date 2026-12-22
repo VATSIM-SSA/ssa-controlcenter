@@ -62,6 +62,7 @@
     $vtViewer = $vtNew && ! $vt->barShown;
 @endphp
 
+@if($vtNew) @include('vatssa.training.contact-card') @endif {{-- VATSSA (22 Dec): how student and mentor reach each other --}}
 @if($vtNew) {{-- VATSSA (4 Dec): one wide box with a tab per section; the sections below move into it (script at the end) --}}
 <div class="card shadow mb-4 vt-tabbox" id="vtTabBox" data-training="{{ $training->id }}">
     <div class="vt-tabnav" role="tablist"></div>

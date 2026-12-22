@@ -52,7 +52,21 @@ class VatssaVatsimFacts
     /**
      * The nightly pull. Throws, changing nothing, on any doubt about the list.
      */
+    /**
+     * The nightly division list. While it runs, `vatsim_pull_running` is set, so a roster snapshot never copies a
+     * list that is half saved (Sourcery, PR 76: users are saved before the bulk transaction).
+     */
     public function pull(): int
+    {
+        VatssaDiscordState::put('vatsim_pull_running', now()->toIso8601String());
+        try {
+            return $this->pullNow();
+        } finally {
+            VatssaDiscordState::put('vatsim_pull_running', null);
+        }
+    }
+
+    private function pullNow(): int
     {
         if ($this->retryHeld()) {
             throw new RuntimeException('VATSIM asked us to wait, so the division list was not requested.');

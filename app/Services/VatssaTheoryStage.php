@@ -307,7 +307,8 @@ class VatssaTheoryStage
         Gate::define('vatssaQueueDate', fn (User $user, Training $training) => $user->hasPermission('training.queue.manage'));
         // With a training: only in its area (a role without an area covers them all). Daniël, 30 Nov.
         Gate::define('vatssaRequests', fn (User $user, ?Training $training = null) => $user->hasPermission('training.requests.handle', $training?->area));
-        Gate::define('vatssaTheoryList', fn (User $user) => $user->hasPermission('training.theory.manage'));
+        // The Theory stage list: the ATC Training Manager and admins, and Pipeline Coordinators to see it (22 Dec).
+        Gate::define('vatssaTheoryList', fn (User $user) => $user->hasPermission('training.theory.manage') || $user->hasRole('pipeline-coordinator'));
         // Special requests (rating upgrades, visiting endorsements, tasks): the ATC Training Manager and admins only (4 Dec).
         Gate::define('vatssaSpecialRequests', fn (User $user, ?Training $training = null) => $user->hasPermission('training.requests.special', $training?->area));
         // Handling one request: the special ones need the permission above as well.
@@ -339,8 +340,10 @@ class VatssaTheoryStage
                 return null;
             }
 
-            // A training in the theory stage: only training.theory.manage may change it.
-            if (in_array($ability, ['update', 'edit'], true) && app(VatssaTheory::class)->inTheoryStage($training)
+            // A training in the theory stage: only training.theory.manage may edit its details. Since 22 Dec the
+            // Pipeline Coordinators may act on it (close it, retry Moodle, comment); overrides, the Moodle link and
+            // the Discord waiver keep their own gates (training.override, admin).
+            if ($ability === 'edit' && app(VatssaTheory::class)->inTheoryStage($training)
                 && ! $user->hasPermission('training.theory.manage')) {
                 return false;
             }
