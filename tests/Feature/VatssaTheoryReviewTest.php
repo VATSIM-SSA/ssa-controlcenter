@@ -1549,6 +1549,17 @@ class VatssaTheoryReviewTest extends TestCase
     }
 
     #[Test]
+    public function the_member_page_has_the_training_pages_header_and_tabs(): void
+    {
+        [$training] = $this->active();
+        $this->actingAs($this->staff('admin'))->get(route('user.show', $training->user_id))->assertOk()
+            ->assertSee('id="vtMemberTabs"', false)->assertSee('data-vt-tab="Trainings"', false)->assertSee('data-vt-tab="Theory"', false)
+            ->assertSee('Member details')->assertSee($training->user->email);
+        config(['vatssa.theory_stage' => false]);
+        $this->get(route('user.show', $training->user_id))->assertOk()->assertDontSee('id="vtMemberTabs"', false);
+    }
+
+    #[Test]
     public function the_report_counts_long_waits_and_has_no_closure_tables(): void
     {
         $this->waiting(100);
