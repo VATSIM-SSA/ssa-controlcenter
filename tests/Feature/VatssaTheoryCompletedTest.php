@@ -190,9 +190,13 @@ class VatssaTheoryCompletedTest extends TestCase
     }
 
     #[Test]
-    public function the_coordinator_cannot_change_a_theory_stage_training_but_the_atm_can(): void
+    public function the_coordinator_acts_on_a_theory_stage_training_but_only_the_atm_edits_it(): void
     {
-        $this->assertFalse($this->userWithRole('pipeline-coordinator')->can('update', $this->training));
+        // 22 Dec: coordinators may close, retry Moodle and comment (update); editing the details stays with the ATM.
+        $coordinator = $this->userWithRole('pipeline-coordinator');
+        $this->assertTrue($coordinator->can('update', $this->training));
+        $this->assertFalse($coordinator->can('edit', $this->training));
+        $this->assertFalse($coordinator->can('vatssaOverride', $this->training));
         $this->assertTrue($this->userWithRole('atc-training-manager')->can('update', $this->training));
 
         $this->passTheory($this->training);
@@ -211,9 +215,10 @@ class VatssaTheoryCompletedTest extends TestCase
     }
 
     #[Test]
-    public function the_theory_list_is_for_the_atm_only(): void
+    public function the_theory_list_is_for_the_atm_and_coordinators(): void
     {
-        $this->actingAs($this->userWithRole('pipeline-coordinator'))->get(route('vatssa.theory.list'))->assertForbidden();
+        $this->actingAs($this->userWithRole('mentor'))->get(route('vatssa.theory.list'))->assertForbidden();
+        $this->actingAs($this->userWithRole('pipeline-coordinator'))->get(route('vatssa.theory.list'))->assertOk();
         $this->actingAs($this->userWithRole('atc-training-manager'))->get(route('vatssa.theory.list'))->assertOk()->assertSee($this->training->user->name);
     }
 
@@ -1461,7 +1466,7 @@ class VatssaTheoryCompletedTest extends TestCase
     public function the_theory_stage_button_is_only_for_those_who_can_open_the_page(): void
     {
         $url = route('vatssa.theory.list');
-        foreach (['pipeline-coordinator' => false, 'atc-training-manager' => true, 'admin' => true] as $role => $allowed) {
+        foreach (['pipeline-coordinator' => true, 'atc-training-manager' => true, 'admin' => true] as $role => $allowed) {
             $user = $this->userWithRole($role);
             $page = $this->actingAs($user)->get('/trainings')->assertOk();
             $allowed ? $page->assertSee($url, false) : $page->assertDontSee($url, false);

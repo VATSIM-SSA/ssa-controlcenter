@@ -94,7 +94,8 @@ class VatssaServiceProvider extends ServiceProvider
         $this->registerDiscordSyncListeners();
 
         // Query user: any staff member, meaning anyone holding a CC role (11 Dec 2026).
-        Gate::define('vatssaQueryUser', fn (User $user) => $user->roleAssignments->isNotEmpty());
+        // Any staff role, but not a mentor alone (Daniël, 22 Dec).
+        Gate::define('vatssaQueryUser', fn (User $user) => $user->roleAssignments->contains(fn ($a) => $a->role !== 'mentor'));
 
         if (! $this->app->routesAreCached()) {
             Route::middleware(['web', 'auth', 'activity', 'suspended'])

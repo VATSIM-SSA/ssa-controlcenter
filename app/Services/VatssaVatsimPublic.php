@@ -113,7 +113,8 @@ class VatssaVatsimPublic
             'division' => $body['division_id'] ?? null,
             'subdivision' => $body['subdivision_id'] ?? null,
             'rating' => $rating?->name ?? (isset($body['rating']) ? (string) $body['rating'] : null),
-            'pilot_rating' => self::PILOT_RATINGS[(int) ($body['pilotrating'] ?? -1)] ?? (isset($body['pilotrating']) ? (string) $body['pilotrating'] : null),
+            // VATSIM sends -1 for an account without a pilot rating record: show nothing, not "-1".
+            'pilot_rating' => self::PILOT_RATINGS[(int) ($body['pilotrating'] ?? -1)] ?? (isset($body['pilotrating']) && (int) $body['pilotrating'] >= 0 ? (string) $body['pilotrating'] : null),
             'military_rating' => self::MILITARY_RATINGS[(int) ($body['militaryrating'] ?? -1)] ?? (isset($body['militaryrating']) ? (string) $body['militaryrating'] : null),
             'suspended_until' => $body['susp_date'] ?? null,
             'registered' => $body['reg_date'] ?? null,

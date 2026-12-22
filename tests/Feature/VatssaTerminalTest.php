@@ -383,10 +383,12 @@ class VatssaTerminalTest extends TestCase
 
         $this->actingAs($this->withRole(null))->get(route('vatssa.query-user', ['cid' => 1768227]))->assertForbidden();
 
-        $mentor = $this->withRole('mentor');
+        // A mentor alone has no Query user (22 Dec); any other staff role has.
+        $this->actingAs($this->withRole('mentor'))->get(route('vatssa.query-user', ['cid' => 1768227]))->assertForbidden();
+        $mentor = $this->withRole('pipeline-coordinator');
         $this->actingAs($mentor)->get(route('vatssa.query-user', ['cid' => 1768227]))->assertOk()
             ->assertSee('S2')->assertSee('P0')->assertSee('M0')->assertSee('EMEA')->assertDontSee('Terminal log for')
-            ->assertSee('Hours as S2')->assertSee('150 h')->assertSee('Since last rating change');
+            ->assertSee('Hours as S2')->assertSee('150.4')->assertSee('class="vq-chip"', false)->assertSee('Since last rating change');
         $this->actingAs($mentor)->get(route('vatssa.query-user', ['cid' => 1768227]))->assertOk();
         Http::assertSentCount(2); // the record and its hours, then both from the cache
 
@@ -401,7 +403,7 @@ class VatssaTerminalTest extends TestCase
             'api.vatsim.net/v2/members/1000001' => Http::response(['detail' => 'Not Found'], 404),
             'api.vatsim.net/v2/members/1000002' => Http::response([], 429, ['Retry-After' => '60']),
         ]);
-        $mentor = $this->withRole('mentor');
+        $mentor = $this->withRole('pipeline-coordinator');
         $this->actingAs($mentor)->get(route('vatssa.query-user', ['cid' => 1000001]))->assertSee('no member with ID 1000001');
         $this->actingAs($mentor)->get(route('vatssa.query-user', ['cid' => 1000002]))->assertSee('slow down');
 
@@ -500,8 +502,9 @@ class VatssaTerminalTest extends TestCase
             ->assertSee(route('vatssa.query-user'))->assertSee('Membership statistics');
         $this->actingAs($this->operator)->get(route('vatssa.query-user'))->assertDontSee(route('vatssa.terminal.create'));
 
-        $this->actingAs($this->withRole('mentor'))->get(route('vatssa.query-user'))->assertOk()
+        $this->actingAs($this->withRole('pipeline-coordinator'))->get(route('vatssa.query-user'))->assertOk()
             ->assertSee(route('vatssa.query-user'))->assertDontSee(route('vatssa.terminal.index') . '"', false);
+        $this->actingAs($this->withRole('mentor'))->get('/dashboard')->assertOk()->assertDontSee(route('vatssa.query-user'));
 
         $this->actingAs($this->withRole(null))->get('/dashboard')->assertOk()
             ->assertDontSee(route('vatssa.query-user'))->assertDontSee(route('vatssa.terminal.index') . '"', false);

@@ -31,19 +31,21 @@
     .vq-who .sub { color: var(--bs-secondary-color); }
     .vq-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
     .vq-actions .btn { padding: .6rem 1.1rem; font-weight: 600; }
-    .vq-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; margin-top: 1.25rem; }
-    .vq-tile { border: 1px solid var(--bs-border-color); border-radius: .75rem; padding: 1rem 1.1rem; }
-    .vq-tile .lbl { font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--bs-secondary-color); }
-    .vq-tile .num { font-size: 2.1rem; font-weight: 700; line-height: 1.15; color: var(--bs-emphasis-color); font-variant-numeric: tabular-nums; }
-    .vq-tile .sub { font-size: .85rem; color: var(--bs-secondary-color); }
-    .vq-tile.ours { border-color: #3fb37f; } .vq-tile.ours .num { color: #3fb37f; }
-    .vq-tile.bad { border-color: #e5484d; } .vq-tile.bad .num { color: #e5484d; }
-    .vq-result.loading { opacity: 0; transition: opacity .1s; }
-    .vq-loading { color: var(--bs-secondary-color); }
-    .vq-more { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .9rem 2rem; margin: 1.25rem 0 0; }
+    .vq-facts { display: flex; flex-wrap: wrap; gap: 1rem 3rem; margin: 1.5rem 0 0; }
+    .vq-facts dt { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); }
+    .vq-facts dd { margin: .1rem 0 0; font-size: 1.9rem; font-weight: 700; line-height: 1.1; color: var(--bs-emphasis-color); font-variant-numeric: tabular-nums; }
+    .vq-facts dd small { display: block; font-size: .8rem; font-weight: 400; color: var(--bs-secondary-color); margin-top: .2rem; }
+    .vq-facts dd .unit { font-size: 1rem; font-weight: 500; color: var(--bs-secondary-color); }
+    .vq-facts .ours { color: #3fb37f; }
+    .vq-facts .bad, .vq-facts .bad .unit { color: #e5484d; }
+    .vq-more { display: flex; flex-wrap: wrap; gap: .75rem 3rem; margin: 1.5rem 0 0; padding-top: 1rem; border-top: 1px solid var(--bs-border-color); }
     .vq-more dt { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); }
     .vq-more dd { margin: .15rem 0 0; font-weight: 600; color: var(--bs-emphasis-color); }
-    @media (max-width: 900px) { .vq-tiles, .vq-more { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .vq-result.loading { opacity: 0; transition: opacity .1s; }
+    .vq-loading { color: var(--bs-secondary-color); }
+    .vq-chip { display: inline-flex; align-items: center; gap: .4rem; border: 1px solid var(--bs-border-color); border-radius: 999px; padding: .1rem .2rem .1rem .65rem; margin: .15rem .3rem 0 0; font-size: .85rem; }
+    .vq-chip i { font-style: normal; font-weight: 500; background: rgba(1,151,176,.15); border-radius: 999px; padding: .05rem .5rem; font-size: .8rem; }
+    @media (max-width: 600px) { .vq-facts { gap: 1rem 2rem; } .vq-facts > div { min-width: calc(50% - 1rem); } }
 </style>
 
 <div class="card shadow mb-4">
@@ -52,7 +54,7 @@
             <label for="qCid" class="form-label fw-semibold mb-1">VATSIM CID or name</label>
             <div class="d-flex gap-2">
                 <input id="qCid" name="cid" class="form-control form-control-lg @error('cid') is-invalid @enderror" placeholder="e.g. 1768227 or a name in CC" value="{{ old('cid', $cid) }}" autofocus>
-                <button class="btn btn-primary btn-lg text-nowrap" id="vqGo" @if($cid) hidden @endif><i class="fas fa-magnifying-glass me-1"></i> Look up</button>
+                <button class="btn btn-primary btn-lg text-nowrap" id="vqGo" @if($cid && ($result['status'] ?? null) === 'found') hidden @endif><i class="fas fa-magnifying-glass me-1"></i> Look up</button>
             </div>
             <div class="vq-suggest" id="vqSuggest" hidden></div>
             @error('cid')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
@@ -60,7 +62,7 @@
 
         <div class="vq-loading mt-4" id="vqLoading" hidden><i class="fas fa-spinner fa-spin me-1"></i> Looking up…</div>
         @if($result)
-        <div class="vq-result" id="vqResult" data-cid="{{ $cid }}">
+        <div class="vq-result" id="vqResult" data-cid="{{ $cid }}" @if(($result['status'] ?? null) === 'found') data-found="1" @endif>
             <hr class="my-4">
             @switch($result['status'])
                 @case('found')
@@ -76,18 +78,18 @@
                         </div>
                     </div>
 
-                    <div class="vq-tiles">
-                        <div class="vq-tile {{ $qOurs ? 'ours' : '' }}"><div class="lbl">Division</div><div class="num">{{ $m['division'] ?? '–' }}</div><div class="sub">{{ $m['region'] ?? '' }}{{ $m['subdivision'] ? ' · ' . $m['subdivision'] : '' }}{{ $qOurs ? ' · ours' : '' }}</div></div>
-                        <div class="vq-tile {{ $qSuspended ? 'bad' : '' }}"><div class="lbl">ATC rating</div><div class="num">{{ $m['rating'] ?? '–' }}</div>@if($qSuspended)<div class="sub">Suspended until {{ \Illuminate\Support\Carbon::parse($m['suspended_until'])->toEuropeanDate() }}</div>@endif</div>
-                        <div class="vq-tile {{ $qFewHours ? 'bad' : '' }}"><div class="lbl">Hours as {{ $m['rating'] ?? '–' }}</div><div class="num">{{ $qHours ? $qFmtHours($qRatingHours ?? 0) : '–' }}</div><div class="sub">{{ $qHours ? ($qFewHours ? 'Under 50 · ' : '') . $qFmtHours($qHours['atc']) . ' controlling in total' : 'VATSIM did not send hours' }}</div></div>
-                        <div class="vq-tile {{ $qRecent ? 'bad' : '' }}"><div class="lbl">Since last rating change</div><div class="num">{{ $qDays ?? '–' }}<span class="fs-6 vt-muted">{{ $qChange ? ' days' : '' }}</span></div><div class="sub">{{ $qChange ? ($qRecent ? 'Under 90 · ' : '') . $qChange->toEuropeanDate() : 'Never changed' }}</div></div>
-                    </div>
+                    <dl class="vq-facts">
+                        <div><dt>Division</dt><dd class="{{ $qOurs ? 'ours' : '' }}">{{ $m['division'] ?? '–' }}<small>{{ $m['region'] ?? '' }}{{ $m['subdivision'] ? ' · ' . $m['subdivision'] : '' }}</small></dd></div>
+                        <div><dt>ATC rating</dt><dd class="{{ $qSuspended ? 'bad' : '' }}">{{ $m['rating'] ?? '–' }}@if($qSuspended)<small class="text-danger">Suspended until {{ \Illuminate\Support\Carbon::parse($m['suspended_until'])->toEuropeanDate() }}</small>@endif</dd></div>
+                        <div><dt>Hours as {{ $m['rating'] ?? '–' }}</dt><dd class="{{ $qFewHours ? 'bad' : '' }}">{{ $qHours ? rtrim(rtrim(number_format((float) ($qRatingHours ?? 0), 1), '0'), '.') : '–' }}@if($qHours)<span class="unit"> h</span>@endif<small>{{ $qHours ? $qFmtHours($qHours['atc']) . ' controlling in total' : 'VATSIM did not send hours' }}</small></dd></div>
+                        <div><dt>Since last rating change</dt><dd class="{{ $qRecent ? 'bad' : '' }}">{{ $qDays ?? '–' }}@if($qDays !== null)<span class="unit"> days</span>@endif<small>{{ $qChange ? $qChange->toEuropeanDate() : 'Never changed' }}</small></dd></div>
+                    </dl>
 
                     <dl class="vq-more">
                         <div><dt>Registered</dt><dd>{{ $m['registered'] ? \Illuminate\Support\Carbon::parse($m['registered'])->toEuropeanDate() : '–' }}</dd></div>
-                        <div><dt>Pilot rating</dt><dd>{{ $m['pilot_rating'] ?? '–' }}{{ $qHours ? ' · ' . $qFmtHours($qHours['pilot']) : '' }}</dd></div>
+                        <div><dt>Pilot rating</dt><dd>@if($m['pilot_rating'])<span class="vq-chip">{{ $m['pilot_rating'] }}@if($qHours)<i>{{ $qFmtHours($qHours['pilot']) }}</i>@endif</span>@else – @endif</dd></div>
                         <div><dt>Military rating</dt><dd>{{ $m['military_rating'] ?? '–' }}</dd></div>
-                        <div><dt>Controlling hours per rating</dt><dd>@if($qHours && $qHours['by_rating']){{ collect($qHours['by_rating'])->filter(fn ($h) => $h > 0)->map(fn ($h, $r) => $r . ' ' . $qFmtHours($h))->implode(' · ') ?: '–' }}@else – @endif</dd></div>
+                        <div><dt>Controlling hours per rating</dt><dd>@forelse(collect($qHours['by_rating'] ?? [])->filter(fn ($h) => $h > 0) as $r => $h)<span class="vq-chip">{{ $r }}<i>{{ $qFmtHours($h) }}</i></span>@empty – @endforelse</dd></div>
                     </dl>
                     <div class="small vt-muted mt-3">Fetched {{ \Illuminate\Support\Carbon::parse($result['fetched_at'])->diffForHumans() }}.</div>
                     @break
@@ -95,10 +97,10 @@
                     <p class="mb-0">VATSIM has no member with ID {{ $cid }}.</p>
                     @break
                 @case('wait')
-                    <p class="mb-0 text-warning">VATSIM has asked Control Center to slow down. Try again in a few minutes.</p>
+                    <p class="mb-0 text-warning">VATSIM has asked Control Center to slow down. Try again in a minute.</p>
                     @break
                 @default
-                    <p class="mb-0 text-danger">VATSIM did not answer. Try again shortly.</p>
+                    <p class="mb-0 text-danger">VATSIM did not answer. Try again in a minute.</p>
             @endswitch
         </div>
         @endif
@@ -160,7 +162,7 @@
         else if (e.key === 'Escape') { box.hidden = true; }
     });
     var go = document.getElementById('vqGo'), shown = document.getElementById('vqResult'), loading = document.getElementById('vqLoading');
-    var shownCid = shown ? shown.dataset.cid : '';
+    var shownCid = shown && shown.dataset.found ? shown.dataset.cid : '';
     // Look up only appears once the box no longer holds the person already shown (22 Dec).
     input.addEventListener('input', function () { go.hidden = shownCid !== '' && input.value.trim() === shownCid; });
     function clearOld() { if (shown) { shown.remove(); shown = null; } var t = document.getElementById('vqTerminal'); if (t) { t.remove(); } loading.hidden = false; go.hidden = true; }
