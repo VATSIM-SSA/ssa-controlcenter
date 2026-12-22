@@ -26,7 +26,7 @@
                 </div>
             </div>
         @empty
-            <p class="vt-muted mb-0">No emails logged yet.</p>
+            <p class="vt-muted mb-0">No automated outgoing emails logged yet.</p>
         @endforelse
     </div>
 </div>

@@ -1556,7 +1556,7 @@ class VatssaTheoryReviewTest extends TestCase
         [$training] = $this->active();
         $this->actingAs($this->staff('admin'))->get(route('user.show', $training->user_id))->assertOk()
             ->assertSee('id="vtMemberTabs"', false)->assertSee('data-vt-tab="Trainings"', false)->assertSee('data-vt-tab="Theory"', false)
-            ->assertSee('last login')->assertSee('fa-tower-broadcast', false)->assertSee('id="vtRatingHours"', false)->assertSee('data-vt-tab="Terminal log"', false)
+            ->assertSee('Last signed in to CC')->assertSee('fa-tower-broadcast', false)->assertSee('id="vtRatingHours"', false)->assertSee('data-vt-tab="Terminal log"', false)
             ->assertSee('data-vt-tab="Groups"', false)->assertSee('data-vt-tab="Feedback"', false)->assertDontSee('data-vt-tab="Activity"', false)->assertSee($training->user->email);
         // Add to a group: offered for the groups the viewer manages and the member is not in yet.
         $group = VatssaGroup::create(['name' => 'Event team', 'created_by' => 1]);
@@ -1566,6 +1566,22 @@ class VatssaTheoryReviewTest extends TestCase
         $this->get(route('user.show', $training->user_id))->assertDontSee('id="vtAddToGroup"', false)->assertSee('Event team');
         config(['vatssa.theory_stage' => false]);
         $this->get(route('user.show', $training->user_id))->assertOk()->assertDontSee('id="vtMemberTabs"', false);
+    }
+
+    #[Test]
+    public function student_and_mentor_see_how_to_reach_each_other(): void
+    {
+        [$training, $mentor] = $this->active();
+        DB::table('vatssa_discord_members')->insert(['discord_id' => '111', 'user_id' => $mentor->id, 'name' => 'mentor_on_discord', 'in_server' => true, 'last_seen_at' => now()]);
+
+        $this->actingAs($training->user)->get(route('training.show', $training->id))->assertOk()
+            ->assertSee('How to contact your mentor')->assertSee($mentor->email)->assertSee('mentor_on_discord')
+            ->assertSee('Your mentor sees the same details about you.');
+        $this->actingAs($mentor)->get(route('training.show', $training->id))->assertOk()
+            ->assertSee('How to contact your student')->assertSee($training->user->email);
+
+        $waiting = $this->waiting();
+        $this->actingAs($waiting->user)->get(route('training.show', $waiting->id))->assertOk()->assertDontSee('How to contact');
     }
 
     #[Test]

@@ -95,9 +95,6 @@
     #vtMemberTabs .vt-tabnav button i { background: #fff; color: #0b3d45; } /* counts, not warnings (22 Dec) */
     /* Phones: the tabs as a tidy three-column grid, every one in sight; figures and boxes stack (22 Dec). */
     @media (max-width: 768px) {
-        #vtMemberTabs .vt-tabnav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; padding: .6rem; }
-        #vtMemberTabs .vt-tabnav button { justify-content: center; padding: .45rem .3rem; border-radius: .45rem; font-size: .82rem; background: rgba(255,255,255,.12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        #vtMemberTabs .vt-tabnav button.active { background: var(--bs-body-bg); }
         .vt-head .vt-key { justify-content: flex-start; gap: .75rem 1.5rem; }
         .vt-head .vt-key > div { min-width: calc(50% - .75rem); }
         .vt-head .vt-headbtns { width: 100%; justify-content: flex-start; }
@@ -137,9 +134,6 @@
                 @endif
             </div>
         </div>
-        <div class="meta">{{ $mpOpenTrainings ? $mpOpenTrainings . ' open ' . ($mpOpenTrainings === 1 ? 'training' : 'trainings') : 'No open training' }}
-            · last login <span title="{{ $user->last_login?->toEuropeanDateTime() }}">{{ $user->last_login?->diffForHumans(['parts' => 1]) ?? 'never' }}</span>
-            @can('users.manage')· last active in CC <span title="{{ $user->last_activity?->toEuropeanDateTime() }}">{{ $user->last_activity?->diffForHumans(['parts' => 1]) ?? 'never' }}</span>@endcan</div>
 
         <dl class="vt-key">
             @foreach($mpKey as [$label, $value])<div><dt>{!! $label !!}</dt><dd>{!! $value !!}</dd></div>@endforeach
@@ -169,6 +163,8 @@
             </dd></div>
             <div><dt>VATSIM hours by rating</dt><dd><div id="vatsim-data"></div></dd></div>
             <div><dt>Recent sessions</dt><dd>{{ $recentAtcSessions->count() }}</dd></div>
+            <div><dt>Last signed in to CC</dt><dd title="Last VATSIM login to Control Center">{{ $user->last_login?->toEuropeanDateTime() ?? 'Never' }}</dd></div>
+            @can('users.manage')<div><dt>Last seen in CC</dt><dd title="Last page they opened in Control Center (a session can stay signed in for days)">{{ isset($user->last_activity) ? $user->last_activity->toEuropeanDateTime() : 'Never' }}</dd></div>@endcan
         </dl>
         <div class="vt-act-split">
             <div class="vt-act-chart">@include('vatssa.user.sections.activity')</div>
