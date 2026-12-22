@@ -84,12 +84,20 @@
     .vt-twin .card-body { padding: 0 !important; }
     .vt-twin .list-group-item { background: transparent; padding-left: 0; padding-right: 0; }
     .vt-feedback { white-space: pre-line; min-width: 18rem; }
+    /* Moodle: label and value side by side instead of stacked blocks (22 Dec). */
+    .vt-twin > section:last-child .card-body { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: .45rem 1rem; align-items: baseline; }
+    .vt-twin > section:last-child .vt-section-title { margin: 0; font-size: .72rem; letter-spacing: .06em; }
+    .vt-twin > section:last-child .card-body > p, .vt-twin > section:last-child .card-body > ul { margin: 0 !important; }
+    /* Buttons in the tabs' own headers: btn-light disappears on a light page (22 Dec). */
+    #vtMemberTabs .vt-tabbody .btn-light { background: transparent; color: var(--bs-emphasis-color); border: 1px solid var(--bs-border-color); }
+    #vtMemberTabs .vt-tabbody .btn-light:hover { background: #0197b0; color: #fff; border-color: #0197b0; }
+    #vtMemberTabs .vt-tabbody .card-header h6 { color: var(--bs-emphasis-color) !important; }
     #vtMemberTabs .vt-tabnav button i { background: #fff; color: #0b3d45; } /* counts, not warnings (22 Dec) */
-    /* Phones: the tabs scroll sideways in one row, the figures and boxes stack (22 Dec). */
+    /* Phones: the tabs as a tidy three-column grid, every one in sight; figures and boxes stack (22 Dec). */
     @media (max-width: 768px) {
-        #vtMemberTabs .vt-tabnav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-        #vtMemberTabs .vt-tabnav::-webkit-scrollbar { display: none; }
-        #vtMemberTabs .vt-tabnav button { white-space: nowrap; flex: 0 0 auto; padding: .55rem .8rem; }
+        #vtMemberTabs .vt-tabnav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; padding: .6rem; }
+        #vtMemberTabs .vt-tabnav button { justify-content: center; padding: .45rem .3rem; border-radius: .45rem; font-size: .82rem; background: rgba(255,255,255,.12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #vtMemberTabs .vt-tabnav button.active { background: var(--bs-body-bg); }
         .vt-head .vt-key { justify-content: flex-start; gap: .75rem 1.5rem; }
         .vt-head .vt-key > div { min-width: calc(50% - .75rem); }
         .vt-head .vt-headbtns { width: 100%; justify-content: flex-start; }
@@ -106,7 +114,7 @@
             <div class="vt-headbtns">
                 @can('vatssaQueryUser')
                     <form method="POST" action="{{ route('vatssa.user.refresh', $user->id) }}" class="d-inline">@csrf
-                        <button type="submit" class="btn btn-outline-secondary" title="Update now: VATSIM, ATC hours, Discord roles and Moodle" aria-label="Update now"><i class="fas fa-rotate"></i><span class="vt-lbl-create"> Update now</span></button>
+                        <button type="submit" class="btn btn-outline-secondary" title="Update now: VATSIM, ATC hours, Discord roles and Moodle" aria-label="Update now"><i class="fas fa-rotate"></i></button>
                     </form>
                 @endcan
                 <a href="https://stats.vatsim.net/stats/{{ $user->id }}" target="_blank" rel="noopener" class="btn btn-outline-secondary" title="VATSIM stats" aria-label="VATSIM stats"><i class="fas fa-chart-simple"></i></a>
@@ -331,7 +339,6 @@
     });
     function show(i) {
         items.forEach(function (el, j) { el.hidden = j !== i; nav.children[j].classList.toggle('active', j === i); nav.children[j].setAttribute('aria-selected', j === i); });
-        nav.scrollLeft = Math.max(0, nav.children[i].offsetLeft - 16); // on a phone the tab row scrolls: keep the open tab in view
         try { sessionStorage.setItem(key, items[i].dataset.vtTab); } catch (e) {}
     }
     var start = 0;
