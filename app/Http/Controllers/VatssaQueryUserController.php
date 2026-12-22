@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
 use App\Models\VatssaTerminalQuery;
 use App\Services\VatssaVatsimPublic;
 use Illuminate\Http\Request;
@@ -24,8 +25,12 @@ class VatssaQueryUserController extends Controller
         ]);
         $cid = isset($data['cid']) ? (int) $data['cid'] : null;
 
+        $ccUser = $cid ? User::find($cid) : null;
+
         return view('vatssa.query-user', [
             'cid' => $cid,
+            // The member's CC profile, when there is one the viewer may open (22 Dec).
+            'ccUser' => $ccUser && Auth::user()->can('view', $ccUser) ? $ccUser : null,
             'result' => $cid ? $vatsim->lookup($cid) : null,
             'terminal' => $cid && Auth::user()->can('vatssa.terminal.view')
                 ? VatssaTerminalQuery::with('actions')->where('cid', $cid)->orderByDesc('opened_at')->get()

@@ -59,11 +59,44 @@ class VatssaVatsimPublic
             if (! is_array($body) || (int) ($body['id'] ?? 0) !== $cid) {
                 return ['status' => 'error'];
             }
-            $result = ['status' => 'found', 'member' => self::shape($body), 'fetched_at' => now()->toIso8601String()];
+            $result = ['status' => 'found', 'member' => self::shape($body) + ['hours' => $this->hours($cid)], 'fetched_at' => now()->toIso8601String()];
         }
         Cache::put($key, $result, self::CACHE_SECONDS);
 
         return $result;
+    }
+
+    /**
+     * Controlling and flying hours, per rating (22 Dec: membership staff check hours on the current rating before a
+     * transfer or a visit). One more call, kept with the record. Null when VATSIM does not answer: the record still shows.
+     *
+     * @return array{atc: float, pilot: float, by_rating: array<string, float>}|null
+     */
+    private function hours(int $cid): ?array
+    {
+        if ($this->facts->held()) {
+            return null;
+        }
+        try {
+            $response = Http::withUserAgent(self::USER_AGENT)->acceptJson()->timeout(10)->get(self::API . "/members/{$cid}/stats");
+        } catch (Throwable $e) {
+            report($e);
+
+            return null;
+        }
+        $this->facts->noteWait($response);
+        $body = $response->successful() ? $response->json() : null;
+        if (! is_array($body) || ! isset($body['atc'])) {
+            return null;
+        }
+        $byRating = [];
+        foreach (['s1', 's2', 's3', 'c1', 'c2', 'c3', 'i1', 'i2', 'i3', 'sup', 'adm'] as $key) {
+            if (isset($body[$key]) && is_numeric($body[$key])) {
+                $byRating[strtoupper($key)] = (float) $body[$key];
+            }
+        }
+
+        return ['atc' => (float) $body['atc'], 'pilot' => (float) ($body['pilot'] ?? 0), 'by_rating' => $byRating];
     }
 
     /**

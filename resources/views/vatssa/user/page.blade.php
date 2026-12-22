@@ -57,6 +57,7 @@
         $mpViewer->can('create', \App\Models\Training::class) ? ['Training', 'fa-graduation-cap', route('training.create.id', $user->id), null] : null,
         $mpViewer->can('create', \App\Models\Endorsement::class) ? ['Endorsement', 'fa-certificate', route('endorsements.create.id', $user->id), null] : null,
         $mpAddable->isNotEmpty() ? ['Add to a group', 'fa-user-plus', null, '#vtAddToGroup'] : null,
+        $mpViewer->can('viewAccess', $user) ? ['Role', 'fa-user-shield', null, 'role'] : null,
         $mpViewer->can('vatssa.terminal.log') ? ['Terminal log entry', 'fa-terminal', route('vatssa.terminal.create', ['cid' => $user->id]), null] : null,
     ]);
     $mpOpenTrainings = $trainings->filter(fn ($t) => $t->status->isOpen())->count();
@@ -124,6 +125,7 @@
                         <ul class="dropdown-menu dropdown-menu-end shadow">
                             @foreach($mpCreate as [$label, $icon, $href, $modal])
                                 <li>@if($href)<a class="dropdown-item" href="{{ $href }}"><i class="fas {{ $icon }} me-1"></i> {{ $label }}</a>
+                                    @elseif($modal === 'role')<button type="button" class="dropdown-item" data-vt-addrole><i class="fas {{ $icon }} me-1"></i> {{ $label }}</button>
                                     @else<button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="{{ $modal }}"><i class="fas {{ $icon }} me-1"></i> {{ $label }}</button>@endif</li>
                             @endforeach
                         </ul>
@@ -334,6 +336,16 @@
         items.forEach(function (el, j) { el.hidden = j !== i; nav.children[j].classList.toggle('active', j === i); nav.children[j].setAttribute('aria-selected', j === i); });
         try { sessionStorage.setItem(key, items[i].dataset.vtTab); } catch (e) {}
     }
+    // Create > Role: open the Roles tab and its own Add role dialog (the Livewire component).
+    document.addEventListener('click', function (e) {
+        if (!e.target.closest('[data-vt-addrole]')) { return; }
+        var i = items.findIndex(function (el) { return el.dataset.vtTab === 'Roles'; });
+        if (i < 0) { return; }
+        show(i);
+        box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        var add = items[i].querySelector('[wire\\:click="openAddModal"]');
+        if (add) { add.click(); }
+    });
     var start = 0;
     try { var saved = sessionStorage.getItem(key); items.forEach(function (el, j) { if (el.dataset.vtTab === saved) { start = j; } }); } catch (e) {}
     if (items.length) { show(start); } else { box.hidden = true; }

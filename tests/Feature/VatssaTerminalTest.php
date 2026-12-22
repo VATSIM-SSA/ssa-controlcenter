@@ -373,18 +373,22 @@ class VatssaTerminalTest extends TestCase
     #[Test]
     public function query_user_is_for_any_staff_member_and_is_cached(): void
     {
-        Http::fake(['api.vatsim.net/v2/members/1768227' => Http::response([
-            'id' => 1768227, 'rating' => 3, 'pilotrating' => 0, 'militaryrating' => 0, 'susp_date' => null,
-            'reg_date' => '2023-11-29T10:33:33', 'region_id' => 'EMEA', 'division_id' => 'SSA', 'subdivision_id' => null, 'lastratingchange' => '2025-01-16T18:24:15',
-        ])]);
+        Http::fake([
+            'api.vatsim.net/v2/members/1768227/stats' => Http::response(['id' => 1768227, 'atc' => 210.5, 'pilot' => 3.2, 's1' => 60.1, 's2' => 150.4]),
+            'api.vatsim.net/v2/members/1768227' => Http::response([
+                'id' => 1768227, 'rating' => 3, 'pilotrating' => 0, 'militaryrating' => 0, 'susp_date' => null,
+                'reg_date' => '2023-11-29T10:33:33', 'region_id' => 'EMEA', 'division_id' => 'SSA', 'subdivision_id' => null, 'lastratingchange' => '2025-01-16T18:24:15',
+            ]),
+        ]);
 
         $this->actingAs($this->withRole(null))->get(route('vatssa.query-user', ['cid' => 1768227]))->assertForbidden();
 
         $mentor = $this->withRole('mentor');
         $this->actingAs($mentor)->get(route('vatssa.query-user', ['cid' => 1768227]))->assertOk()
-            ->assertSee('S2')->assertSee('P0')->assertSee('M0')->assertSee('EMEA')->assertDontSee('Terminal log for');
+            ->assertSee('S2')->assertSee('P0')->assertSee('M0')->assertSee('EMEA')->assertDontSee('Terminal log for')
+            ->assertSee('Hours as S2')->assertSee('150 h')->assertSee('Since last rating change');
         $this->actingAs($mentor)->get(route('vatssa.query-user', ['cid' => 1768227]))->assertOk();
-        Http::assertSentCount(1);
+        Http::assertSentCount(2); // the record and its hours, then both from the cache
 
         $this->actingAs($this->operator)->get(route('vatssa.query-user', ['cid' => 1768227]))->assertOk()->assertSee('Terminal log for 1768227');
         $this->actingAs($mentor)->get(route('vatssa.query-user', ['cid' => 'abc']))->assertSessionHasErrors('cid');
