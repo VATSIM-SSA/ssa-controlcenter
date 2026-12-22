@@ -126,41 +126,118 @@ class VatssaAttachmentStorageTest extends TestCase
         $response->assertHeader('Content-Disposition', 'inline');
     }
 
-    #[Test]
-    public function the_entrypoint_hands_an_existing_volume_to_the_web_server(): void
+    /** The script's command lines: no comments, no echo lines, so text that only mentions a command never counts. */
+    private function commands(string $path): array
     {
-        $script = file_get_contents(base_path('container/entrypoint.sh'));
+        return array_values(array_filter(array_map('trim', file(base_path($path))),
+            fn ($line) => $line !== '' && ! str_starts_with($line, '#') && ! str_starts_with($line, 'echo ')));
+    }
 
-        $chown = strpos($script, 'chown -R www-data:www-data');
-        $this->assertNotFalse($chown);
-        $this->assertLessThan(strpos($script, 'exec docker-php-entrypoint'), $chown);
+    private function firstIndex(array $lines, string $pattern): ?int
+    {
+        foreach ($lines as $i => $line) {
+            if (preg_match($pattern, $line)) {
+                return $i;
+            }
+        }
+
+        return null;
+    }
+
+    /** Runs storage-owner.sh with chown replaced by echo, so it prints what it would hand over. */
+    private function storageOwner(string $dir, string $user): string
+    {
+        $cmd = 'CHOWN="echo chown" sh ' . escapeshellarg(base_path('container/storage-owner.sh')) . ' ' . escapeshellarg($dir) . ' ' . escapeshellarg($user) . ' 2>&1';
+
+        return (string) shell_exec($cmd);
+    }
+
+    private function volume(): string
+    {
+        $dir = sys_get_temp_dir() . '/vatssa-storage-' . uniqid();
+        foreach (['framework/cache/data/ab/cd', 'logs', 'app/public/files/2026/12/deep'] as $sub) {
+            mkdir($dir . '/' . $sub, 0777, true);
+        }
+        touch($dir . '/framework/cache/data/ab/cd/key');
+        touch($dir . '/app/public/files/2026/12/deep/upload.png');
+
+        return $dir;
     }
 
     #[Test]
-    public function the_entrypoint_checks_ownership_of_all_of_storage_not_one_folder(): void
+    public function the_storage_script_hands_over_cache_and_logs_and_leaves_owned_storage_alone(): void
     {
-        $script = file_get_contents(base_path('container/entrypoint.sh'));
+        if (! function_exists('posix_geteuid') || PHP_OS_FAMILY === 'Windows') {
+            $this->markTestSkipped('Needs a POSIX shell and file owners (runs in CI).');
+        }
+        $dir = $this->volume();
+        $me = posix_getpwuid(posix_geteuid())['name'] ?? null;
 
-        $this->assertStringContainsString('find "$STORAGE_DIR" ! -user www-data', $script);
-        $this->assertStringNotContainsString('storage/app/public/files', $script, 'a single-folder check misses root-owned cache folders');
+        // Everything already belongs to the user: nothing to do.
+        $this->assertSame('', trim($this->storageOwner($dir, $me)));
+
+        // Owned by someone else: cache, sessions and logs are handed over in full, the top of the tree too,
+        // but the deep uploads are never walked (a large volume must not stall a start or a deploy).
+        $out = $this->storageOwner($dir, 'nobody');
+        $this->assertStringContainsString("chown -R nobody:nobody {$dir}/framework", $out);
+        $this->assertStringContainsString("chown -R nobody:nobody {$dir}/logs", $out);
+        $this->assertStringContainsString("{$dir}/app/public", $out);
+        $this->assertStringNotContainsString('upload.png', $out);
+        $this->assertStringNotContainsString('2026/12/deep', $out);
     }
 
     #[Test]
-    public function the_deploy_runs_artisan_as_the_web_server_user(): void
+    public function the_entrypoint_runs_the_storage_script_before_starting_apache(): void
     {
-        $script = file_get_contents(base_path('deploy/deploy-cc.sh'));
+        $lines = $this->commands('container/entrypoint.sh');
+        $owner = $this->firstIndex($lines, '#^sh "\$CONTROL_CENTER_ROOT/container/storage-owner\.sh" "\$CONTROL_CENTER_ROOT/storage" www-data$#');
+        $this->assertNotNull($owner, 'the entrypoint must run storage-owner.sh as a command, not mention it');
+        $this->assertLessThan($this->firstIndex($lines, '#^exec docker-php-entrypoint#'), $owner);
+        $this->assertNull($this->firstIndex($lines, '#chown -R www-data:www-data "\$STORAGE_DIR"#'), 'no whole-tree chown on every start');
+    }
 
-        $this->assertStringContainsString('run() { docker compose exec -T -u www-data "$SERVICE" "$@"; }', $script);
-        $this->assertDoesNotMatchRegularExpression('/^\s*docker compose exec -T "\$SERVICE" php /m', $script, 'artisan must not run as root');
+    #[Test]
+    public function every_artisan_call_in_the_deploy_goes_through_run_as_www_data(): void
+    {
+        $lines = $this->commands('deploy/deploy-cc.sh');
+        $this->assertContains('run() { docker compose exec -T -u www-data "$SERVICE" "$@"; }', $lines);
+        $artisan = array_filter($lines, fn ($line) => str_contains($line, 'artisan'));
+        $this->assertNotEmpty($artisan);
+        foreach ($artisan as $line) {
+            $this->assertMatchesRegularExpression('/^run php artisan /', $line, "artisan outside run(): {$line}");
+        }
     }
 
     #[Test]
     public function the_deploy_hands_storage_back_before_the_first_artisan_command(): void
     {
-        $script = file_get_contents(base_path('deploy/deploy-cc.sh'));
+        $lines = $this->commands('deploy/deploy-cc.sh');
+        $owner = $this->firstIndex($lines, '#^docker compose exec -T "\$SERVICE" sh /app/container/storage-owner\.sh /app/storage www-data$#');
+        $this->assertNotNull($owner, 'the hand-back must be a command, not an echo or a comment');
+        $this->assertLessThan($this->firstIndex($lines, '#^run php artisan #'), $owner);
+    }
 
-        $chown = strpos($script, 'chown -R www-data:www-data /app/storage');
-        $this->assertNotFalse($chown);
-        $this->assertLessThan(strpos($script, 'run php artisan'), $chown);
+    #[Test]
+    public function the_manual_migrate_script_runs_artisan_as_www_data(): void
+    {
+        $lines = $this->commands('container/migrate.sh');
+        $this->assertContains("su -s /bin/sh www-data -c 'exec php artisan \"\$@\"' sh \"\$@\"", $lines);
+        $calls = array_filter($lines, fn ($line) => preg_match('/^(php )?artisan [a-z]/', $line));
+        $this->assertCount(4, $calls);
+        foreach ($calls as $line) {
+            $this->assertStringStartsWith('artisan ', $line, "artisan as root: {$line}");
+        }
+    }
+
+    #[Test]
+    public function the_documented_artisan_commands_run_as_www_data(): void
+    {
+        foreach (['docs/configuration/system.md', 'docs/getting-started.md'] as $doc) {
+            foreach (file(base_path($doc)) as $line) {
+                if (preg_match('/docker (compose )?exec .*php artisan/', $line)) {
+                    $this->assertMatchesRegularExpression('/(--user|-u) www-data/', $line, "{$doc}: {$line}");
+                }
+            }
+        }
     }
 }

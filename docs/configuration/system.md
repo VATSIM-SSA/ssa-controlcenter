@@ -23,13 +23,13 @@ Run the migration script:
 === "docker"
 
     ```sh
-    docker exec -it control-center php artisan migrate
+    docker exec -it --user www-data control-center php artisan migrate
     ```
 
 === "docker compose"
 
     ```sh
-    docker compose exec control-center php artisan migrate
+    docker compose exec --user www-data control-center php artisan migrate
     ```
 
 === "source"
@@ -45,13 +45,13 @@ To secure your application, as well as prevent users from needing to log in betw
 === "docker"
 
     ```sh
-    docker exec -it control-center php artisan key:get
+    docker exec -it --user www-data control-center php artisan key:get
     ```
 
 === "docker compose"
 
     ```sh
-    docker compose exec control-center php artisan key:get
+    docker compose exec --user www-data control-center php artisan key:get
     ```
 
     Session storage needs to be configured in your `docker-compose.yml` by adding a volume.
@@ -264,13 +264,13 @@ Find your own VATSIM CID, and have it ready:
 === "docker"
 
     ```sh
-    docker exec -it control-center php artisan user:makeadmin
+    docker exec -it --user www-data control-center php artisan user:makeadmin
     ```
 
 === "docker compose"
 
     ```sh
-    docker compose exec control-center php artisan user:makeadmin
+    docker compose exec --user www-data control-center php artisan user:makeadmin
     ```
 
 === "source"

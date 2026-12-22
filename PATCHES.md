@@ -288,8 +288,13 @@ These holes are in upstream's code too. Worth offering upstream, privately first
   array, because a lone file skips the `files.*` rule.
 - `FileController::get`: `nosniff` always; only PDF, PNG and JPEG render inline,
   anything else downloads.
-- `container/entrypoint.sh`: at start, hands an existing storage volume to
-  www-data if the files folder is owned by anyone else.
+- `container/entrypoint.sh`: at start, runs `container/storage-owner.sh` (VATSSA file), which hands
+  `storage/framework` and `storage/logs` to www-data in full and the top three levels of storage, never
+  the deep uploads (22 Dec: a large volume must not stall a start). `deploy/deploy-cc.sh` runs the same
+  script before the first artisan command.
+- `container/migrate.sh`: artisan runs as www-data when the script is run as root.
+- `docs/configuration/system.md`, `docs/getting-started.md`: the `docker exec ... php artisan`
+  examples carry `--user www-data` (a root artisan run breaks the file cache).
 
 **Detector:** `tests/Feature/VatssaAttachmentStorageTest.php`.
 

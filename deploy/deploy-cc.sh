@@ -59,8 +59,9 @@ fi
 run() { docker compose exec -T -u www-data "$SERVICE" "$@"; }
 
 # Repair anything an earlier root run left behind, before the first artisan command.
+# Bounded: cache, sessions and logs, and the top of the tree; never the whole uploads folder.
 echo "==> Handing storage to www-data"
-docker compose exec -T "$SERVICE" chown -R www-data:www-data /app/storage
+docker compose exec -T "$SERVICE" sh /app/container/storage-owner.sh /app/storage www-data
 
 # VATSSA is a division, not a subdivision. User.php uses this string as a COLUMN
 # NAME -- where(config('app.mode'), config('app.owner_code')) -- so 'subdivision'
