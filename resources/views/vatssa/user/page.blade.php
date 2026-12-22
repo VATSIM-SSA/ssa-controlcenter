@@ -47,6 +47,12 @@
         ? \App\Models\VatssaTerminalQuery::where('cid', $user->id)->with(['actions', 'opener'])->orderByDesc('opened_at')->get()
         : null;
 
+    // Feedback the member gave and got, as far as the viewer may read feedback (the feedback report's own rules).
+    $mpFeedback = $mpViewer->can('viewFeedback', \App\Models\ManagementReport::class)
+        ? \App\Models\Feedback::visibleTo($mpViewer)->where(fn ($q) => $q->where('submitter_user_id', $user->id)->orWhere('reference_user_id', $user->id))
+            ->with(['submitter', 'referenceUser', 'referencePosition'])->latest()->limit(100)->get()
+        : null;
+
     $mpCreate = array_filter([
         $mpViewer->can('create', \App\Models\Training::class) ? ['Training', 'fa-graduation-cap', route('training.create.id', $user->id), null] : null,
         $mpViewer->can('create', \App\Models\Endorsement::class) ? ['Endorsement', 'fa-certificate', route('endorsements.create.id', $user->id), null] : null,
@@ -56,20 +62,40 @@
     $mpOpenTrainings = $trainings->filter(fn ($t) => $t->status->isOpen())->count();
 @endphp
 <style>
-    .vt-act { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem 2rem; padding: 1rem 1.25rem .5rem; }
-    .vt-act .lbl { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); }
-    .vt-act .v { font-size: 1.15rem; font-weight: 600; color: var(--bs-emphasis-color); margin-top: .1rem; }
-    .vt-act-more { padding: 0 1.25rem .9rem; }
-    .vt-act-more dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem 2rem; margin: .6rem 0 0; font-size: .85rem; }
-    .vt-act-more dt { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); }
-    .vt-act-more dd { margin: .15rem 0 0; }
-    .vt-act-split { border-top: 1px solid var(--bs-border-color); }
+    .vt-act { display: flex; flex-wrap: wrap; gap: .75rem 3rem; padding: 1rem 1.25rem .75rem; }
+    .vt-act .lbl, .vt-act-more dt, .vt-twin-title { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); }
+    .vt-act .v { font-size: 1.15rem; font-weight: 600; color: var(--bs-emphasis-color); margin-top: .15rem; }
+    .vt-act-more { border-top: 1px solid var(--bs-border-color); padding: .6rem 1.25rem; margin: 0 !important; }
+    .vt-act-more[open] { padding-bottom: 1.25rem; }
+    .vt-act-more dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 2rem; margin: .9rem 0 0; font-size: .9rem; }
+    .vt-act-more dd { margin: .3rem 0 0; line-height: 1.6; }
+    .vt-act-split { display: grid; grid-template-columns: 2fr 1fr; gap: 1rem; margin-top: 1.25rem; }
+    .vt-act-split .card { box-shadow: none !important; margin-bottom: 0 !important; border: 1px solid var(--bs-border-color) !important; border-radius: .5rem; }
+    .vt-act-split .card-header { background: transparent !important; border-bottom: 1px solid var(--bs-border-color); padding: .6rem 1rem !important; }
+    .vt-act-split .card-header h6 { color: var(--bs-emphasis-color) !important; font-size: .85rem; }
+    .vt-act-chart .card-header { display: none !important; } /* the section is already called Activity */
+    .vt-twin { display: grid; grid-template-columns: 1fr 1fr; }
+    .vt-twin > section { padding: 1rem 1.25rem; min-width: 0; }
+    .vt-twin > section + section { border-left: 1px solid var(--bs-border-color); }
+    .vt-twin-title { margin: 0 0 .75rem; }
+    .vt-twin .card { box-shadow: none !important; border: 0 !important; margin: 0 !important; background: transparent; }
+    .vt-twin .card-header { background: transparent !important; border: 0 !important; padding: 0 0 .5rem !important; }
+    .vt-twin .card-header h6 { display: none; } /* the section title says it; the theory state pill stays */
+    .vt-twin .card-body { padding: 0 !important; }
+    .vt-twin .list-group-item { background: transparent; padding-left: 0; padding-right: 0; }
+    .vt-feedback { white-space: pre-line; min-width: 18rem; }
     #vtMemberTabs .vt-tabnav button i { background: #fff; color: #0b3d45; } /* counts, not warnings (22 Dec) */
-    .vt-act-split > .card, .vt-act-split .card { box-shadow: none !important; border: 0; margin-bottom: 0 !important; border-radius: 0; }
-    .vt-act-split .card-header { background: transparent !important; border-bottom: 1px solid var(--bs-border-color); }
-    .vt-act-split .card-header h6 { color: var(--bs-emphasis-color) !important; }
-    .vt-act-split .col-xl-8 .card-header { display: none !important; } /* the chart: the section is already called Activity */
-    @media (max-width: 900px) { .vt-act, .vt-act-more dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    /* Phones: the tabs scroll sideways in one row, the figures and boxes stack (22 Dec). */
+    @media (max-width: 768px) {
+        #vtMemberTabs .vt-tabnav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+        #vtMemberTabs .vt-tabnav::-webkit-scrollbar { display: none; }
+        #vtMemberTabs .vt-tabnav button { white-space: nowrap; flex: 0 0 auto; padding: .55rem .8rem; }
+        .vt-head .vt-key { justify-content: flex-start; gap: .75rem 1.5rem; }
+        .vt-head .vt-key > div { min-width: calc(50% - .75rem); }
+        .vt-head .vt-headbtns { width: 100%; justify-content: flex-start; }
+        .vt-act-more dl, .vt-act-split, .vt-twin { grid-template-columns: 1fr; }
+        .vt-twin > section + section { border-left: 0; border-top: 1px solid var(--bs-border-color); }
+    }
 </style>
 
 <div class="card shadow mb-4">
@@ -136,9 +162,9 @@
             <div><dt>VATSIM hours by rating</dt><dd><div id="vatsim-data"></div></dd></div>
             <div><dt>Recent sessions</dt><dd>{{ $recentAtcSessions->count() }}</dd></div>
         </dl>
-        <div class="row g-0 vt-act-split mt-3">
-            <div class="col-xl-8">@include('vatssa.user.sections.activity')</div>
-            <div class="col-xl-4 border-start">@include('vatssa.user.sections.connections')</div>
+        <div class="vt-act-split">
+            <div class="vt-act-chart">@include('vatssa.user.sections.activity')</div>
+            <div class="vt-act-conn">@include('vatssa.user.sections.connections')</div>
         </div>
     </details>
 </x-vatssa.card>
@@ -149,16 +175,16 @@
 </div>
 
 <div class="vt-msrc" hidden>
-    <div data-vt-tab="Trainings" data-vt-order="2">@include('vatssa.user.sections.trainings')</div>
+    <div data-vt-tab="Trainings" data-vt-order="2" data-vt-badge="{{ $mpOpenTrainings ?: '' }}">@include('vatssa.user.sections.trainings')</div>
     <div data-vt-tab="Theory" data-vt-order="3">
-        <div class="row g-0">
-            <div class="col-xl-6">@include('vatssa.user.theory-card')</div>
-            <div class="col-xl-6 border-start">@include('vatssa.user.moodle-card')</div>
+        <div class="vt-twin">
+            <section><h6 class="vt-twin-title"><i class="fas fa-graduation-cap me-1"></i> Theory exams</h6>@include('vatssa.user.theory-card')</section>
+            <section><h6 class="vt-twin-title"><i class="fas fa-school me-1"></i> Moodle</h6>@include('vatssa.user.moodle-card')</section>
         </div>
     </div>
     <div data-vt-tab="Endorsements" data-vt-order="4" data-vt-badge="{{ $endorsements->where('revoked', false)->where('expired', false)->count() ?: '' }}">@include('vatssa.user.sections.endorsements')</div>
     @if($mpSeesGroups)
-        <div data-vt-tab="Groups" data-vt-order="5">
+        <div data-vt-tab="Groups" data-vt-order="5" data-vt-badge="{{ $mpGroups->count() ?: '' }}">
             <div class="card">
                 <div class="card-header py-3 d-flex flex-row align-items-center justify-content-between">
                     <h6 class="m-0 fw-bold">Groups</h6>
@@ -206,6 +232,34 @@
                             @endforeach
                             </tbody>
                         </table>
+                    @endif
+                </div>
+            </div>
+        </div>
+    @endif
+    @if($mpFeedback !== null)
+        <div data-vt-tab="Feedback" data-vt-order="7.5" data-vt-badge="{{ $mpFeedback->count() ?: '' }}">
+            <div class="card">
+                <div class="card-body {{ $mpFeedback->isEmpty() ? '' : 'p-0' }}">
+                    @if($mpFeedback->isEmpty())
+                        <p class="mb-0">No feedback given or received.</p>
+                    @else
+                        <div class="table-responsive"><table class="table table-sm table-hover table-leftpadded mb-0">
+                            <thead class="table-light"><tr><th>Date</th><th></th><th>From / about</th><th>Position</th><th>Feedback</th></tr></thead>
+                            <tbody>
+                            @foreach($mpFeedback as $f)
+                                @php $received = (int) $f->reference_user_id === (int) $user->id; @endphp
+                                <tr>
+                                    <td class="text-nowrap">{{ $f->created_at?->toEuropeanDate() }}</td>
+                                    <td><span class="vt-pill {{ $received ? 'passed' : 'muted' }}">{{ $received ? 'Received' : 'Given' }}</span></td>
+                                    <td class="text-nowrap">@php $other = $received ? $f->submitter : $f->referenceUser; @endphp
+                                        @if($other)<a href="{{ route('user.show', $other->id) }}">{{ $other->name }}</a>@else<span class="vt-muted">–</span>@endif</td>
+                                    <td class="text-nowrap">{{ $f->referencePosition?->callsign ?? '–' }}</td>
+                                    <td class="vt-feedback">{{ $f->feedback }}</td>
+                                </tr>
+                            @endforeach
+                            </tbody>
+                        </table></div>
                     @endif
                 </div>
             </div>
@@ -277,6 +331,7 @@
     });
     function show(i) {
         items.forEach(function (el, j) { el.hidden = j !== i; nav.children[j].classList.toggle('active', j === i); nav.children[j].setAttribute('aria-selected', j === i); });
+        nav.scrollLeft = Math.max(0, nav.children[i].offsetLeft - 16); // on a phone the tab row scrolls: keep the open tab in view
         try { sessionStorage.setItem(key, items[i].dataset.vtTab); } catch (e) {}
     }
     var start = 0;

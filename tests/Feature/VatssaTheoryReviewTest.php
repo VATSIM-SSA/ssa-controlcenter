@@ -1557,7 +1557,7 @@ class VatssaTheoryReviewTest extends TestCase
         $this->actingAs($this->staff('admin'))->get(route('user.show', $training->user_id))->assertOk()
             ->assertSee('id="vtMemberTabs"', false)->assertSee('data-vt-tab="Trainings"', false)->assertSee('data-vt-tab="Theory"', false)
             ->assertSee('last login')->assertSee('fa-tower-broadcast', false)->assertSee('id="vtRatingHours"', false)->assertSee('data-vt-tab="Terminal log"', false)
-            ->assertSee('data-vt-tab="Groups"', false)->assertDontSee('data-vt-tab="Activity"', false)->assertSee($training->user->email);
+            ->assertSee('data-vt-tab="Groups"', false)->assertSee('data-vt-tab="Feedback"', false)->assertDontSee('data-vt-tab="Activity"', false)->assertSee($training->user->email);
         // Add to a group: offered for the groups the viewer manages and the member is not in yet.
         $group = VatssaGroup::create(['name' => 'Event team', 'created_by' => 1]);
         $this->get(route('user.show', $training->user_id))->assertSee('id="vtAddToGroup"', false)
