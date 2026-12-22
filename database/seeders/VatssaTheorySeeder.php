@@ -60,6 +60,8 @@ class VatssaTheorySeeder extends Seeder
         $theory = $make(TrainingStatus::IN_QUEUE);
         VatssaTrainingMeta::factory()->for($theory)->create();
         VatssaTheoryResult::factory()->create(['user_id' => $theory->user_id, 'rating_id' => $s2->id]);
+        // An old, archived exam: a record on the member page, never a pass.
+        \App\Models\VatssaArchivedExamResult::factory()->passed()->create(['user_id' => $theory->user_id, 'rating_id' => $s2->id]);
         VatssaTrainingMeta::factory()->for($make(TrainingStatus::IN_QUEUE, 2))->create();
 
         // Waiting list, two on the same day (the tie goes to whose theory was recorded first), and the priority list.

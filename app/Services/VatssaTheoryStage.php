@@ -287,6 +287,7 @@ class VatssaTheoryStage
 
             DB::table('vatssa_email_log')->where('user_id', $cid)->delete();
             DB::table('vatssa_theory_results')->where('user_id', $cid)->delete();
+            DB::table('vatssa_archived_exam_results')->where('user_id', $cid)->delete(); // Sourcery, PR 70
             DB::table('vatssa_requests')->where('user_id', $cid)->delete();
             DB::table('vatssa_staff_alerts')->where('message', 'like', '%(CID ' . $cid . ')%')->delete();
             $gone = fn ($q) => $q->select('id')->from('trainings');

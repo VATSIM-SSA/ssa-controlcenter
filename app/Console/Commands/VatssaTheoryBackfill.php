@@ -58,7 +58,25 @@ class VatssaTheoryBackfill extends Command
 
     protected $description = 'Bring existing open trainings into the theory stage, without emails';
 
+    /** The old-exam import and the backfill never run at the same time (Sourcery, PR 70). */
+    public const LOCK = VatssaTheoryImportOld::LOCK;
+
     public function handle(): int
+    {
+        $lock = \Illuminate\Support\Facades\Cache::lock(self::LOCK, 3600);
+        if (! $lock->get()) {
+            $this->error('An old-exam import or the backfill is already running. Nothing was changed; run this again when it ends.');
+
+            return self::FAILURE;
+        }
+        try {
+            return $this->work();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function work(): int
     {
         // Once the stage is on, trainings move through it themselves: a second run could undo that.
         if (VatssaTheoryStage::on() && ! $this->option('dry-run')) {
