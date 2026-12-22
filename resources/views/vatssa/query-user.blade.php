@@ -15,6 +15,10 @@
     $qChange = $m && $m['last_rating_change'] ? \Illuminate\Support\Carbon::parse($m['last_rating_change']) : null;
     $qSuspended = $m && $m['suspended_until'] && \Illuminate\Support\Carbon::parse($m['suspended_until'])->isFuture();
     $qOurs = $m && $m['division'] === config('app.owner_code');
+    // TVCP v3.0: 50 hours on the current rating (4.2, 6.1(b)); the 90-day mark membership staff check (22 Dec).
+    $qDays = $qChange ? (int) $qChange->copy()->startOfDay()->diffInDays(today(), true) : null;
+    $qFewHours = $qHours && ($qRatingHours ?? 0) < 50;
+    $qRecent = $qDays !== null && $qDays < 90;
 @endphp
 <style>
     .vq-search { position: relative; max-width: 34rem; }
@@ -34,6 +38,8 @@
     .vq-tile .sub { font-size: .85rem; color: var(--bs-secondary-color); }
     .vq-tile.ours { border-color: #3fb37f; } .vq-tile.ours .num { color: #3fb37f; }
     .vq-tile.bad { border-color: #e5484d; } .vq-tile.bad .num { color: #e5484d; }
+    .vq-result.loading { opacity: 0; transition: opacity .1s; }
+    .vq-loading { color: var(--bs-secondary-color); }
     .vq-more { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .9rem 2rem; margin: 1.25rem 0 0; }
     .vq-more dt { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); }
     .vq-more dd { margin: .15rem 0 0; font-weight: 600; color: var(--bs-emphasis-color); }
@@ -46,41 +52,42 @@
             <label for="qCid" class="form-label fw-semibold mb-1">VATSIM CID or name</label>
             <div class="d-flex gap-2">
                 <input id="qCid" name="cid" class="form-control form-control-lg @error('cid') is-invalid @enderror" placeholder="e.g. 1768227 or a name in CC" value="{{ old('cid', $cid) }}" autofocus>
-                <button class="btn btn-primary btn-lg text-nowrap"><i class="fas fa-magnifying-glass me-1"></i> Look up</button>
+                <button class="btn btn-primary btn-lg text-nowrap" id="vqGo" @if($cid) hidden @endif><i class="fas fa-magnifying-glass me-1"></i> Look up</button>
             </div>
             <div class="vq-suggest" id="vqSuggest" hidden></div>
             @error('cid')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
-            <div class="small vt-muted mt-1">Public VATSIM data, fetched live and kept for 10 minutes. Names come from Control Center.</div>
         </form>
 
+        <div class="vq-loading mt-4" id="vqLoading" hidden><i class="fas fa-spinner fa-spin me-1"></i> Looking up…</div>
         @if($result)
+        <div class="vq-result" id="vqResult" data-cid="{{ $cid }}">
             <hr class="my-4">
             @switch($result['status'])
                 @case('found')
                     <div class="vq-who">
                         <div>
                             <div class="name">{{ $ccUser?->name ?? 'CID ' . $m['cid'] }}</div>
-                            <div class="sub"><span class="font-monospace">{{ $m['cid'] }}</span>{{ $ccUser ? '' : ' · no Control Center profile' }}</div>
+                            <div class="sub">@if($ccUser)<span class="font-monospace">{{ $m['cid'] }}</span>@else No Control Center profile @endif</div>
                         </div>
                         <div class="vq-actions">
                             @if($ccUser)<a href="{{ route('user.show', $ccUser->id) }}" class="btn btn-primary"><i class="fas fa-user me-1"></i> Open member page</a>@endif
-                            @can('vatssa.terminal.log')<a href="{{ route('vatssa.terminal.create', ['cid' => $m['cid']]) }}" class="btn btn-success"><i class="fas fa-terminal me-1"></i> Log a profile opened</a>@endcan
+                            @can('vatssa.terminal.log')<a href="{{ route('vatssa.terminal.create', ['cid' => $m['cid']]) }}" class="btn btn-success"><i class="fas fa-terminal me-1"></i> Log a terminal profile opened</a>@endcan
                             <a href="https://stats.vatsim.net/stats/{{ $m['cid'] }}" target="_blank" rel="noopener" class="btn btn-outline-secondary"><i class="fas fa-chart-simple me-1"></i> VATSIM stats</a>
                         </div>
                     </div>
 
                     <div class="vq-tiles">
                         <div class="vq-tile {{ $qOurs ? 'ours' : '' }}"><div class="lbl">Division</div><div class="num">{{ $m['division'] ?? '–' }}</div><div class="sub">{{ $m['region'] ?? '' }}{{ $m['subdivision'] ? ' · ' . $m['subdivision'] : '' }}{{ $qOurs ? ' · ours' : '' }}</div></div>
-                        <div class="vq-tile {{ $qSuspended ? 'bad' : '' }}"><div class="lbl">ATC rating</div><div class="num">{{ $m['rating'] ?? '–' }}</div><div class="sub">{{ $qSuspended ? 'Suspended until ' . \Illuminate\Support\Carbon::parse($m['suspended_until'])->toEuropeanDate() : 'Not suspended' }}</div></div>
-                        <div class="vq-tile"><div class="lbl">Hours as {{ $m['rating'] ?? '–' }}</div><div class="num">{{ $qHours ? $qFmtHours($qRatingHours ?? 0) : '–' }}</div><div class="sub">{{ $qHours ? $qFmtHours($qHours['atc']) . ' controlling in total' : 'VATSIM did not send hours' }}</div></div>
-                        <div class="vq-tile"><div class="lbl">Since last rating change</div><div class="num">{{ $qChange ? (int) $qChange->startOfDay()->diffInDays(today(), true) : '–' }}<span class="fs-6 vt-muted">{{ $qChange ? ' days' : '' }}</span></div><div class="sub">{{ $qChange ? $qChange->toEuropeanDate() : 'Never changed' }}</div></div>
+                        <div class="vq-tile {{ $qSuspended ? 'bad' : '' }}"><div class="lbl">ATC rating</div><div class="num">{{ $m['rating'] ?? '–' }}</div>@if($qSuspended)<div class="sub">Suspended until {{ \Illuminate\Support\Carbon::parse($m['suspended_until'])->toEuropeanDate() }}</div>@endif</div>
+                        <div class="vq-tile {{ $qFewHours ? 'bad' : '' }}"><div class="lbl">Hours as {{ $m['rating'] ?? '–' }}</div><div class="num">{{ $qHours ? $qFmtHours($qRatingHours ?? 0) : '–' }}</div><div class="sub">{{ $qHours ? ($qFewHours ? 'Under 50 · ' : '') . $qFmtHours($qHours['atc']) . ' controlling in total' : 'VATSIM did not send hours' }}</div></div>
+                        <div class="vq-tile {{ $qRecent ? 'bad' : '' }}"><div class="lbl">Since last rating change</div><div class="num">{{ $qDays ?? '–' }}<span class="fs-6 vt-muted">{{ $qChange ? ' days' : '' }}</span></div><div class="sub">{{ $qChange ? ($qRecent ? 'Under 90 · ' : '') . $qChange->toEuropeanDate() : 'Never changed' }}</div></div>
                     </div>
 
                     <dl class="vq-more">
                         <div><dt>Registered</dt><dd>{{ $m['registered'] ? \Illuminate\Support\Carbon::parse($m['registered'])->toEuropeanDate() : '–' }}</dd></div>
                         <div><dt>Pilot rating</dt><dd>{{ $m['pilot_rating'] ?? '–' }}{{ $qHours ? ' · ' . $qFmtHours($qHours['pilot']) : '' }}</dd></div>
                         <div><dt>Military rating</dt><dd>{{ $m['military_rating'] ?? '–' }}</dd></div>
-                        <div><dt>Hours by rating</dt><dd>@if($qHours && $qHours['by_rating']){{ collect($qHours['by_rating'])->filter(fn ($h) => $h > 0)->map(fn ($h, $r) => $r . ' ' . $qFmtHours($h))->implode(' · ') ?: '–' }}@else – @endif</dd></div>
+                        <div><dt>Controlling hours per rating</dt><dd>@if($qHours && $qHours['by_rating']){{ collect($qHours['by_rating'])->filter(fn ($h) => $h > 0)->map(fn ($h, $r) => $r . ' ' . $qFmtHours($h))->implode(' · ') ?: '–' }}@else – @endif</dd></div>
                     </dl>
                     <div class="small vt-muted mt-3">Fetched {{ \Illuminate\Support\Carbon::parse($result['fetched_at'])->diffForHumans() }}.</div>
                     @break
@@ -93,12 +100,16 @@
                 @default
                     <p class="mb-0 text-danger">VATSIM did not answer. Try again shortly.</p>
             @endswitch
+        </div>
         @endif
     </div>
 </div>
 
 @if($terminal !== null)
-    <x-vatssa.card :title="'Terminal log for ' . $cid" icon="fa-terminal" :count="$terminal->count()" :bodyClass="$terminal->isEmpty() ? 'p-3' : 'p-0'">
+    <x-vatssa.card id="vqTerminal" :title="'Terminal log for ' . $cid" icon="fa-terminal" :count="$terminal->count()" :bodyClass="$terminal->isEmpty() ? 'p-3' : 'p-0'">
+        <x-slot:actions>
+            @can('vatssa.terminal.log')<a href="{{ route('vatssa.terminal.create', ['cid' => $cid]) }}" class="btn btn-light btn-sm"><i class="fas fa-plus me-1"></i> Log a terminal profile opened</a>@endcan
+        </x-slot:actions>
         @if($terminal->isEmpty())
             <p class="mb-0">Never opened in the terminal.</p>
         @else
@@ -130,7 +141,7 @@
         });
         box.hidden = items.length === 0;
     }
-    function pick(u) { input.value = u.id; box.hidden = true; form.submit(); }
+    function pick(u) { input.value = u.id; box.hidden = true; clearOld(); form.submit(); }
     input.addEventListener('input', function () {
         clearTimeout(timer);
         var q = input.value.trim();
@@ -148,9 +159,15 @@
         else if (e.key === 'ArrowUp') { on = Math.max(0, on - 1); render(); e.preventDefault(); }
         else if (e.key === 'Escape') { box.hidden = true; }
     });
+    var go = document.getElementById('vqGo'), shown = document.getElementById('vqResult'), loading = document.getElementById('vqLoading');
+    var shownCid = shown ? shown.dataset.cid : '';
+    // Look up only appears once the box no longer holds the person already shown (22 Dec).
+    input.addEventListener('input', function () { go.hidden = shownCid !== '' && input.value.trim() === shownCid; });
+    function clearOld() { if (shown) { shown.remove(); shown = null; } var t = document.getElementById('vqTerminal'); if (t) { t.remove(); } loading.hidden = false; go.hidden = true; }
     form.addEventListener('submit', function (e) {
         // A name typed: take the highlighted (or first) suggestion's CID, since VATSIM is asked by CID.
-        if (!/^\d+$/.test(input.value.trim()) && items.length) { e.preventDefault(); pick(items[on >= 0 ? on : 0]); }
+        if (!/^\d+$/.test(input.value.trim()) && items.length) { e.preventDefault(); pick(items[on >= 0 ? on : 0]); return; }
+        clearOld();
     });
     input.addEventListener('blur', function () { setTimeout(function () { box.hidden = true; }, 150); });
 })();

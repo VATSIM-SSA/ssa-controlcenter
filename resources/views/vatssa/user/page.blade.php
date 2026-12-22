@@ -57,8 +57,8 @@
         $mpViewer->can('create', \App\Models\Training::class) ? ['Training', 'fa-graduation-cap', route('training.create.id', $user->id), null] : null,
         $mpViewer->can('create', \App\Models\Endorsement::class) ? ['Endorsement', 'fa-certificate', route('endorsements.create.id', $user->id), null] : null,
         $mpAddable->isNotEmpty() ? ['Add to a group', 'fa-user-plus', null, '#vtAddToGroup'] : null,
-        $mpViewer->can('viewAccess', $user) ? ['Role', 'fa-user-shield', null, 'role'] : null,
-        $mpViewer->can('vatssa.terminal.log') ? ['Terminal log entry', 'fa-terminal', route('vatssa.terminal.create', ['cid' => $user->id]), null] : null,
+        $mpViewer->can('viewAccess', $user) ? ['Add a role', 'fa-user-shield', null, 'role'] : null,
+        $mpViewer->can('vatssa.terminal.log') ? ['Log a terminal profile opened', 'fa-terminal', route('vatssa.terminal.create', ['cid' => $user->id]), null] : null,
     ]);
     $mpOpenTrainings = $trainings->filter(fn ($t) => $t->status->isOpen())->count();
 @endphp
@@ -219,7 +219,7 @@
             <div class="card">
                 <div class="card-header py-3 d-flex flex-row align-items-center justify-content-between">
                     <h6 class="m-0 fw-bold">Terminal log</h6>
-                    @can('vatssa.terminal.log')<a class="btn btn-icon btn-light" href="{{ route('vatssa.terminal.create', ['cid' => $user->id]) }}"><i class="fas fa-plus"></i> Log a profile opened</a>@endcan
+                    @can('vatssa.terminal.log')<a class="btn btn-icon btn-light" href="{{ route('vatssa.terminal.create', ['cid' => $user->id]) }}"><i class="fas fa-plus"></i> Log a terminal profile opened</a>@endcan
                 </div>
                 <div class="card-body {{ $mpTerminal->isEmpty() ? '' : 'p-0' }}">
                     @if($mpTerminal->isEmpty())
