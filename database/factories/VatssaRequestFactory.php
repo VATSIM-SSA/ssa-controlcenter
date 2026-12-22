@@ -2,9 +2,9 @@
 
 namespace Database\Factories;
 
-use App\Models\VatssaRequest;
 use App\Models\Training;
 use App\Models\User;
+use App\Models\VatssaRequest;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**

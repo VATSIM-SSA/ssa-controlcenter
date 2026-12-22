@@ -6,6 +6,7 @@ use App\Helpers\VatsimRating;
 use App\Models\Rating;
 use App\Models\Training;
 use App\Models\User;
+use App\Models\VatssaTrainingMeta;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -82,7 +83,7 @@ class VatssaTrainingRules
         // Not on leave either: a pause ends the solo (3 Dec).
         return VatssaPipelines::inTraining($training) && $training->mentors->isNotEmpty()
             && ! self::mentorFinishes($training) && VatssaPipelines::of($training) !== 'S1'
-            && ! \App\Models\VatssaTrainingMeta::peek($training)->isPaused($training);
+            && ! VatssaTrainingMeta::peek($training)->isPaused($training);
     }
 
     /**

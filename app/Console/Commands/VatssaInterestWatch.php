@@ -4,10 +4,10 @@ namespace App\Console\Commands;
 
 use App\Helpers\InterestStatus;
 use App\Helpers\TrainingStatus;
+use App\Http\Controllers\VatssaTheoryController;
 use App\Models\TrainingInterest;
 use App\Models\VatssaTrainingMeta;
 use App\Notifications\TrainingClosedNotification;
-use App\Http\Controllers\VatssaTheoryController;
 use App\Services\VatssaTheory;
 use App\Services\VatssaTheoryStage;
 use Illuminate\Console\Command;

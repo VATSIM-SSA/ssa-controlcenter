@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Models\VatssaRosterSnapshot;
+use App\Services\VatssaDiscordState;
 use App\Services\VatssaRosterChanges;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -81,7 +82,7 @@ class VatssaRosterPeriodsTest extends TestCase
         $this->snap('2027-01-01 06:15');
         $this->snap('2027-02-03 06:15');
         $this->snap('2027-02-10 06:15');
-        $admin = \App\Models\User::factory()->create();
+        $admin = User::factory()->create();
         $admin->roleAssignments()->create(['role' => 'admin', 'area_id' => null]);
 
         $past = $this->actingAs($admin)->get(route('vatssa.terminal.stats', ['year' => 2026]))->assertOk();
@@ -94,12 +95,12 @@ class VatssaRosterPeriodsTest extends TestCase
     #[Test]
     public function a_snapshot_needs_todays_pull_and_is_taken_once_per_pull(): void
     {
-        \App\Services\VatssaDiscordState::put('vatsim_pull_at', now()->subDay()->toIso8601String());
+        VatssaDiscordState::put('vatsim_pull_at', now()->subDay()->toIso8601String());
         DB::table('vatssa_vatsim_members')->insert(['cid' => 1500001, 'in_org' => true, 'rating' => 3]);
         $this->artisan('vatssa:roster-snapshot')->assertFailed();
         $this->assertSame(0, VatssaRosterSnapshot::count());
 
-        \App\Services\VatssaDiscordState::put('vatsim_pull_at', now()->toIso8601String());
+        VatssaDiscordState::put('vatsim_pull_at', now()->toIso8601String());
         $this->artisan('vatssa:roster-snapshot')->assertSuccessful();
         $this->artisan('vatssa:roster-snapshot')->assertSuccessful();
         $this->assertSame(1, VatssaRosterSnapshot::count(), 'A second run for the same pull keeps the first snapshot.');

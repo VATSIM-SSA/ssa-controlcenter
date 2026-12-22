@@ -7,6 +7,7 @@ use App\Models\Area;
 use App\Models\Rating;
 use App\Models\Training;
 use App\Models\User;
+use App\Models\VatssaArchivedExamResult;
 use App\Models\VatssaRequest;
 use App\Models\VatssaTheoryExam;
 use App\Models\VatssaTheoryResult;
@@ -61,7 +62,7 @@ class VatssaTheorySeeder extends Seeder
         VatssaTrainingMeta::factory()->for($theory)->create();
         VatssaTheoryResult::factory()->create(['user_id' => $theory->user_id, 'rating_id' => $s2->id]);
         // An old, archived exam: a record on the member page, never a pass.
-        \App\Models\VatssaArchivedExamResult::factory()->passed()->create(['user_id' => $theory->user_id, 'rating_id' => $s2->id]);
+        VatssaArchivedExamResult::factory()->passed()->create(['user_id' => $theory->user_id, 'rating_id' => $s2->id]);
         VatssaTrainingMeta::factory()->for($make(TrainingStatus::IN_QUEUE, 2))->create();
 
         // Waiting list, two on the same day (the tie goes to whose theory was recorded first), and the priority list.
